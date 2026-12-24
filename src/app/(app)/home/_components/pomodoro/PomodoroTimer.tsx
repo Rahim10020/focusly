@@ -5,12 +5,20 @@ import { usePomodoro } from "@/hooks/usePomodoro";
 import { useSettings } from "@/hooks/useSettings";
 import { useSound } from "@/hooks/useSound";
 import { useNotificationsContext } from "@/components/providers/NotificationsProvider";
-import { showBrowserNotification } from "@/lib/utils/browserNotification";
+import {
+  isAppInFront,
+  showBrowserNotification,
+} from "@/lib/utils/browserNotification";
+import {
+  getSessionMessage,
+  type FinishedSession,
+} from "@/lib/utils/sessionMessage";
 import { DateTimeService } from "@/lib/domain/services/DateTimeService";
 import TimerDisplay from "./TimerDisplay";
 import TimerControls from "./TimerControls";
 import ProgressRing from "./ProgressRing";
 import SessionIndicator from "./SessionIndicator";
+import SessionNotification from "./SessionNotification";
 import TaskSelectionModal from "./TaskSelectionModal";
 import type { PomodoroSession } from "@/types";
 import { Task } from "@/types";
@@ -47,6 +55,8 @@ export default function PomodoroTimer({
   onTimerRefReady,
 }: PomodoroTimerProps) {
   const [isTaskSelectionOpen, setIsTaskSelectionOpen] = useState(false);
+  const [finishedSession, setFinishedSession] =
+    useState<FinishedSession | null>(null);
   const pendingStartTaskIdRef = useRef<string | null>(null);
 
   const { settings } = useSettings();
@@ -70,6 +80,22 @@ export default function PomodoroTimer({
     [settings, hasValidActiveTask],
   );
 
+  /** On the page, and through the system when the user is somewhere else */
+  const announceSession = (session: PomodoroSession) => {
+    const finished: FinishedSession = {
+      type: session.type,
+      duration: session.duration,
+      taskTitle: tasks.find((task) => task.id === session.taskId)?.title,
+    };
+    setFinishedSession(finished);
+    if (isAppInFront()) return;
+    const { title, description } = getSessionMessage(finished);
+    void showBrowserNotification(title, {
+      body: description,
+      tag: "pomodoro-session",
+    });
+  };
+
   const {
     timeLeft,
     totalTime,
@@ -83,24 +109,19 @@ export default function PomodoroTimer({
   } = usePomodoro({
     settings: pomodoroSettings,
     activeTaskId,
-    onSessionComplete,
+    onSessionComplete: (session) => {
+      onSessionComplete(session);
+      announceSession(session);
+    },
     onWorkComplete: () => {
       playWorkComplete();
-      void showBrowserNotification("Work session completed! 🎉", {
-        body: "Time for a break. Great job!",
-      });
 
       // Incrémenter le pomodoro de la tâche active
       if (activeTaskId) {
         onPomodoroComplete(activeTaskId);
       }
     },
-    onBreakComplete: () => {
-      playBreakComplete();
-      void showBrowserNotification("Break time over! ⏰", {
-        body: "Ready to focus again?",
-      });
-    },
+    onBreakComplete: playBreakComplete,
   });
 
   const startWithFeedback = useCallback(() => {
@@ -113,6 +134,7 @@ export default function PomodoroTimer({
   }, [permission, playWorkStart, requestPermission, start]);
 
   const handleStart = useCallback(() => {
+    setFinishedSession(null);
     if (status === "idle" && sessionType === "work" && !hasValidActiveTask) {
       setIsTaskSelectionOpen(true);
       return;
@@ -171,6 +193,15 @@ export default function PomodoroTimer({
     });
   }, [handleStart, pause, reset, skip, status, onTimerRefReady]);
 
+  const closeNotification = useCallback(() => setFinishedSession(null), []);
+
+  // The next session waits for the user, unless the settings start it
+  const startsByItself =
+    status !== "idle" ||
+    (sessionType === "break"
+      ? pomodoroSettings.autoStartBreaks
+      : pomodoroSettings.autoStartPomodoros);
+
   const progress = DateTimeService.getProgress(timeLeft, totalTime);
 
   const activeTask = tasks.find((t) => t.id === activeTaskId);
@@ -212,6 +243,25 @@ export default function PomodoroTimer({
         onReset={reset}
         onSkip={skip}
       />
+
+      {/* Not after a skip or a reset: what it offers would be out of date */}
+      {finishedSession && finishedSession.type !== sessionType && (
+        <SessionNotification
+          session={finishedSession}
+          action={
+            startsByItself
+              ? undefined
+              : {
+                  label:
+                    sessionType === "break"
+                      ? `Start ${Math.round(totalTime / 60)} min break`
+                      : "Start focus",
+                  onClick: handleStart,
+                }
+          }
+          onClose={closeNotification}
+        />
+      )}
 
       {isTaskSelectionOpen && (
         <TaskSelectionModal
