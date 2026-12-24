@@ -6,6 +6,7 @@
 "use client";
 
 import { Task, DOMAINS, Domain, getDomainFromSubDomain } from "@/types";
+import { withoutCancelled } from "@/lib/domain/services/StatsCalculationService";
 import {
   RadarChart,
   PolarGrid,
@@ -77,11 +78,12 @@ export default function DomainEvolutionChart({
   tasks,
 }: DomainEvolutionChartProps) {
   // Calculate domain statistics
+  const countedTasks = withoutCancelled(tasks);
   const domainStats = Object.keys(DOMAINS).map((domainKey) => {
     const domain = domainKey as Domain;
     const domainInfo = DOMAINS[domain];
 
-    const domainTasks = tasks.filter((task) => {
+    const domainTasks = countedTasks.filter((task) => {
       if (!task.subDomain) return false;
       try {
         return getDomainFromSubDomain(task.subDomain) === domain;
@@ -108,7 +110,11 @@ export default function DomainEvolutionChart({
       completed: completedTasks,
       total: totalTasks,
       pomodoros: totalPomodoros,
-      score: Math.round((completionRate + totalPomodoros * 2) / 2),
+      // The chart goes from 0 to 100
+      score: Math.min(
+        100,
+        Math.round((completionRate + totalPomodoros * 2) / 2),
+      ),
     };
   });
 

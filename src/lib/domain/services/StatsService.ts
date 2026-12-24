@@ -83,14 +83,23 @@ export class StatsService {
       (t) => t.status === "in-progress" && !t.completed && !t.failedAt,
     );
 
-    // upcoming: tasks with a dueDate in the future and not completed/failed
-    const upcoming = tasks.filter(
+    const overdue = tasks.filter(
       (t) =>
-        !!t.dueDate &&
-        !DateTimeService.isDueDatePast(t.dueDate, now.getTime()) &&
+        (t.status === "todo" || t.status === "in-progress") &&
         !t.completed &&
         !t.failedAt &&
-        t.status !== "cancelled",
+        !!t.dueDate &&
+        DateTimeService.isDueDatePast(t.dueDate, now.getTime()),
+    );
+
+    // upcoming: everything still to do and not late, with or without a due
+    // date, so that every counted task shows in a section
+    const upcoming = tasks.filter(
+      (t) =>
+        !t.completed &&
+        !t.failedAt &&
+        t.status !== "cancelled" &&
+        !overdue.includes(t),
     );
 
     return {
@@ -100,14 +109,8 @@ export class StatsService {
       inProgress,
       upcoming,
       completed: tasks.filter((t) => t.status === "done" || t.completed),
-      failed: tasks.filter((t) => t.failedAt !== undefined),
-      overdue: tasks.filter(
-        (t) =>
-          (t.status === "todo" || t.status === "in-progress") &&
-          !t.completed &&
-          t.dueDate &&
-          DateTimeService.isDueDatePast(t.dueDate, now.getTime()),
-      ),
+      failed: tasks.filter((t) => t.failedAt && !t.completed),
+      overdue,
       postponed: tasks.filter((t) => t.status === "postponed"),
       cancelled: tasks.filter((t) => t.status === "cancelled"),
     };

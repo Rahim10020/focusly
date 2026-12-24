@@ -1,5 +1,14 @@
 import { DOMAINS, getDomainFromSubDomain, Task } from "@/types";
 
+/**
+ * A cancelled task is neither done nor to do: it counts in no total.
+ */
+export function withoutCancelled<T extends { status?: string }>(
+  tasks: T[],
+): T[] {
+  return tasks.filter((task) => task.status !== "cancelled");
+}
+
 export interface TaskCompletionStats {
   totalTasks: number;
   completedTasks: number;
@@ -13,9 +22,12 @@ export interface DomainDistributionItem {
   completed: number;
 }
 
-export function getTaskCompletionStats(tasks: Task[]): TaskCompletionStats {
-  const completedTasks = tasks.filter((task) => task.completed).length;
-  const totalTasks = tasks.length;
+export function getTaskCompletionStats(
+  tasks: Pick<Task, "completed" | "status">[],
+): TaskCompletionStats {
+  const countedTasks = withoutCancelled(tasks);
+  const completedTasks = countedTasks.filter((task) => task.completed).length;
+  const totalTasks = countedTasks.length;
   const completionRate =
     totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
@@ -28,8 +40,9 @@ export function getTaskCompletionStats(tasks: Task[]): TaskCompletionStats {
 }
 
 export function getDomainDistribution(tasks: Task[]): DomainDistributionItem[] {
+  const countedTasks = withoutCancelled(tasks);
   return Object.keys(DOMAINS).map((domainKey) => {
-    const domainTasks = tasks.filter((task) => {
+    const domainTasks = countedTasks.filter((task) => {
       if (!task.subDomain) return false;
 
       try {
@@ -51,8 +64,4 @@ export function formatHoursMinutesFromSeconds(totalSeconds: number): string {
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   return `${hours}h ${minutes}m`;
-}
-
-export function getFocusHours(totalFocusTime: number | undefined): number {
-  return Math.round((totalFocusTime || 0) / 3600);
 }

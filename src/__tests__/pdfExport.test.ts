@@ -26,6 +26,10 @@ vi.mock("jspdf-autotable", async (importOriginal) => {
   };
 });
 
+const { captureElement } = vi.hoisted(() => ({ captureElement: vi.fn() }));
+vi.mock("@/lib/utils/captureElement", () => ({ captureElement }));
+
+import jsPDF from "jspdf";
 import { exportCustomAnalyticsToPDF } from "@/lib/domain/services/PDFExportService";
 import { exportTasksToPDF } from "@/lib/utils/exportUtils";
 
@@ -89,5 +93,54 @@ describe("PDF exports", () => {
       "Total Focus Time": "1h 30m",
     });
     expect(tasks.body.map(([title]) => title)).toEqual(["Recent"]);
+  });
+
+  it("adds the charts in their proportions, and readable insights", async () => {
+    captureElement.mockResolvedValue({
+      width: 1000,
+      height: 1200,
+      toDataURL: () => "data:image/png;base64,",
+    });
+    const addImage = vi
+      .spyOn(jsPDF.API as unknown as jsPDF, "addImage")
+      .mockImplementation(function (this: jsPDF) {
+        return this;
+      });
+    const chart = document.createElement("div");
+
+    await exportCustomAnalyticsToPDF(
+      {
+        totalFocusTime: 0,
+        totalTasks: 0,
+        completedTasks: 0,
+        totalSessions: 0,
+        streak: 0,
+      },
+      [],
+      [],
+      "Ada",
+      {
+        timeRange: "7days",
+        includeStats: false,
+        includeCharts: true,
+        includeInsights: true,
+        includeTasks: false,
+        format: "detailed",
+      },
+      [{ type: "positive", title: "Great", message: "Up", icon: "📈" }],
+      chart,
+    );
+
+    expect(captureElement).toHaveBeenCalledWith(chart);
+    const [, , , y, width, height] = addImage.mock.calls[0] as unknown as [
+      string,
+      string,
+      number,
+      number,
+      number,
+      number,
+    ];
+    expect(height / width).toBeCloseTo(1.2);
+    expect(y + height).toBeLessThanOrEqual(280);
   });
 });

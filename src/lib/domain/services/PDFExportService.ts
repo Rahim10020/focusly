@@ -1,6 +1,5 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import html2canvas from "html2canvas";
 import {
   endOfMonth,
   startOfDay,
@@ -11,6 +10,8 @@ import {
 } from "date-fns";
 import { DateTimeService } from "@/lib/domain/services/DateTimeService";
 import { ExportOptions } from "@/app/(app)/dashboard/_components/ExportPDFModal";
+import { captureElement } from "@/lib/utils/captureElement";
+import { toPdfText } from "@/lib/utils/pdfText";
 import { Insight } from "./InsightService";
 
 interface Stats {
@@ -115,7 +116,7 @@ export const exportCustomAnalyticsToPDF = async (
   yPosition += 10;
 
   doc.setFontSize(10);
-  doc.text(`User: ${userName}`, 20, yPosition);
+  doc.text(`User: ${toPdfText(userName)}`, 20, yPosition);
   doc.text(`Period: ${formatDateRange(options.timeRange)}`, 20, yPosition + 5);
   doc.text(
     `Generated on: ${new Date().toLocaleDateString("en-US")}`,
@@ -159,10 +160,15 @@ export const exportCustomAnalyticsToPDF = async (
   // Charts si sélectionné
   if (options.includeCharts && chartElement) {
     try {
-      const chartCanvas = await html2canvas(chartElement);
+      const chartCanvas = await captureElement(chartElement);
       const chartImage = chartCanvas.toDataURL("image/png");
 
-      if (yPosition > 200) {
+      // As wide as the text, keeping the proportions, on one page at most
+      const scale = Math.min(170 / chartCanvas.width, 240 / chartCanvas.height);
+      const width = chartCanvas.width * scale;
+      const height = chartCanvas.height * scale;
+
+      if (yPosition + 10 + height > 280) {
         doc.addPage();
         yPosition = 20;
       }
@@ -171,8 +177,8 @@ export const exportCustomAnalyticsToPDF = async (
       doc.text("Productivity Chart", 20, yPosition);
       yPosition += 10;
 
-      doc.addImage(chartImage, "PNG", 20, yPosition, 170, 100);
-      yPosition += 110;
+      doc.addImage(chartImage, "PNG", 20, yPosition, width, height);
+      yPosition += height + 10;
     } catch (error) {
       console.error("Failed to export chart:", error);
     }
@@ -197,19 +203,19 @@ export const exportCustomAnalyticsToPDF = async (
 
       doc.setFontSize(12);
       doc.setFont("helvetica", "bold");
-      doc.text(`${insight.icon} ${insight.title}`, 20, yPosition);
+      doc.text(toPdfText(insight.title), 20, yPosition);
       yPosition += 7;
 
       doc.setFontSize(10);
       doc.setFont("helvetica", "normal");
-      const messageLines = doc.splitTextToSize(insight.message, 170);
+      const messageLines = doc.splitTextToSize(toPdfText(insight.message), 170);
       doc.text(messageLines, 25, yPosition);
       yPosition += messageLines.length * 5 + 3;
 
       if (insight.suggestion) {
         doc.setTextColor(100, 100, 100);
         const suggestionLines = doc.splitTextToSize(
-          `→ ${insight.suggestion}`,
+          toPdfText(insight.suggestion),
           165,
         );
         doc.text(suggestionLines, 25, yPosition);
@@ -233,7 +239,7 @@ export const exportCustomAnalyticsToPDF = async (
     const recentTasks = completedTasks
       .slice(0, 20)
       .map((t) => [
-        t.title.substring(0, 40),
+        toPdfText(t.title).substring(0, 40),
         new Date(t.completed_at || t.created_at).toLocaleDateString("en-US"),
       ]);
 

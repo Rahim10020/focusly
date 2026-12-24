@@ -7,6 +7,7 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { format } from "date-fns";
+import { toPdfText } from "./pdfText";
 
 // Type definitions for better type safety
 type ColumnStyles = Record<number, { cellWidth: number }>;
@@ -40,7 +41,7 @@ export const createPDFDocument = (
 
   // Subtitle
   doc.setFontSize(12);
-  doc.text(`Generated for: ${userName}`, 14, 30);
+  doc.text(`Generated for: ${toPdfText(userName)}`, 14, 30);
   doc.text(`Date: ${format(new Date(), "MMM d, yyyy")}`, 14, 36);
 
   if (subtitle) {
@@ -69,7 +70,7 @@ export const addPDFHeader = (
   doc.text(title, 14, startY);
 
   doc.setFontSize(12);
-  doc.text(`Generated for: ${userName}`, 14, startY + 8);
+  doc.text(`Generated for: ${toPdfText(userName)}`, 14, startY + 8);
   doc.text(`Date: ${format(new Date(), "MMM d, yyyy")}`, 14, startY + 14);
 
   return startY + 22;
@@ -160,7 +161,7 @@ export const addTasksTable = (
             "Pomodoros",
           ],
         ],
-    body: data,
+    body: data.map((row) => row.map(toPdfText)),
     theme: "grid",
     headStyles: { fillColor: PRIMARY_COLOR },
     styles: {
@@ -192,7 +193,7 @@ export const addDomainStatsTable = (
   autoTable(doc, {
     startY,
     head: [["Domain", "Total Tasks", "Completed", "Completion Rate"]],
-    body: data,
+    body: data.map((row) => row.map(toPdfText)),
     theme: "grid",
     headStyles: { fillColor: PRIMARY_COLOR },
     styles: { fontSize: 9 },
@@ -220,7 +221,7 @@ export const addSessionsTable = (
   autoTable(doc, {
     startY,
     head: [["Date & Time", "Duration", "Task"]],
-    body: data,
+    body: data.map((row) => row.map(toPdfText)),
     theme: "grid",
     headStyles: { fillColor: PRIMARY_COLOR },
     styles: { fontSize: 9 },

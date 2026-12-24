@@ -17,8 +17,8 @@ import { getSupabaseClientOrNull } from "@/lib/supabase/client";
 import { useTasks } from "@/hooks/useTasks";
 import { useStats } from "@/hooks/useStats";
 import {
+  formatHoursMinutesFromSeconds,
   getDomainDistribution,
-  getFocusHours,
   getTaskCompletionStats,
 } from "@/lib/domain/services/StatsCalculationService";
 import {
@@ -196,7 +196,9 @@ export default function ProfilePage() {
 
   const { completedTasks, completionRate, activeTasks } =
     getTaskCompletionStats(tasks);
-  const totalFocusHours = getFocusHours(stats?.totalFocusTime);
+  const totalFocusTime = formatHoursMinutesFromSeconds(
+    stats?.totalFocusTime || 0,
+  );
   const domainDistribution = getDomainDistribution(tasks);
 
   return (
@@ -218,7 +220,7 @@ export default function ProfilePage() {
       <ProfileStatsGrid
         totalSessions={stats?.totalSessions || 0}
         completedTasks={completedTasks}
-        totalFocusHours={totalFocusHours}
+        totalFocusTime={totalFocusTime}
         currentStreak={stats?.streak || 0}
       />
 

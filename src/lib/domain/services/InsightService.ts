@@ -1,4 +1,6 @@
-import { startOfWeek, endOfWeek } from "date-fns";
+import { startOfWeek, subWeeks } from "date-fns";
+import { DOMAINS, getDomainFromSubDomain, SubDomain } from "@/types";
+import { withoutCancelled } from "./StatsCalculationService";
 
 export interface Insight {
   type: "positive" | "warning" | "info" | "achievement";
@@ -29,13 +31,13 @@ interface Task {
   completed_at?: string;
 }
 
+/**
+ * Focus time from the start of a week up to the same day and time as now, so
+ * that a week still under way is not compared with a whole one.
+ */
 const getWeekFocusTime = (sessions: Session[], weeksAgo: number): number => {
-  const now = new Date();
-  const targetWeekStart = new Date(now);
-  targetWeekStart.setDate(now.getDate() - weeksAgo * 7);
-
-  const weekStart = startOfWeek(targetWeekStart);
-  const weekEnd = endOfWeek(targetWeekStart);
+  const weekEnd = subWeeks(new Date(), weeksAgo);
+  const weekStart = startOfWeek(weekEnd);
 
   return sessions
     .filter((s) => {
@@ -62,16 +64,19 @@ const analyzeProductivityByHour = (sessions: Session[]) => {
 };
 
 const analyzeDomainDistribution = (tasks: Task[]) => {
-  const domains = tasks.reduce(
+  // A task without a domain says nothing about the balance between them
+  const tasksWithDomain = tasks.filter((task) => task.sub_domain);
+  const domains = tasksWithDomain.reduce(
     (acc, task) => {
-      const domain = task.sub_domain || "Sans domaine";
+      const domain =
+        DOMAINS[getDomainFromSubDomain(task.sub_domain as SubDomain)].name;
       acc[domain] = (acc[domain] || 0) + 1;
       return acc;
     },
     {} as Record<string, number>,
   );
 
-  const total = tasks.length;
+  const total = tasksWithDomain.length;
   return Object.entries(domains).map(([name, count]) => ({
     name,
     count,
@@ -154,7 +159,7 @@ export const generateDynamicInsights = (
 
   // Insight 4: Domaine négligé
   if (tasks.length > 0) {
-    const domainStats = analyzeDomainDistribution(tasks);
+    const domainStats = analyzeDomainDistribution(withoutCancelled(tasks));
     const neglectedDomain = domainStats.find(
       (d) => d.percentage < 10 && d.count > 0,
     );
