@@ -4,8 +4,9 @@
  * cycle configuration, and auto-start preferences with localStorage persistence.
  */
 
+import { useMemo } from "react";
 import { useLocalStorage } from "./useLocalStorage";
-import { STORAGE_KEYS, TIMER_DEFAULTS } from "@/constants";
+import { STORAGE_KEYS, TIMER_DEFAULTS, TIMER_LIMITS } from "@/constants";
 
 /**
  * Timer configuration settings interface.
@@ -35,6 +36,30 @@ const DEFAULT_SETTINGS: TimerSettings = {
 };
 
 /**
+ * Replaces missing or unusable values: a duration of 0 would end sessions in a
+ * loop, and 0 cycles would never reach a long break.
+ */
+export function sanitizeTimerSettings(
+  settings: Partial<TimerSettings> | null | undefined,
+): TimerSettings {
+  const merged = { ...DEFAULT_SETTINGS, ...(settings ?? {}) };
+  const keep = (key: keyof typeof TIMER_LIMITS) => {
+    const value = Number(merged[key]);
+    if (!Number.isFinite(value)) return DEFAULT_SETTINGS[key];
+    const { min, max } = TIMER_LIMITS[key];
+    return Math.min(max, Math.max(min, Math.round(value)));
+  };
+
+  return {
+    ...merged,
+    workDuration: keep("workDuration"),
+    shortBreakDuration: keep("shortBreakDuration"),
+    longBreakDuration: keep("longBreakDuration"),
+    cyclesBeforeLongBreak: keep("cyclesBeforeLongBreak"),
+  };
+}
+
+/**
  * Hook for managing user timer settings.
  * Persists settings to localStorage and provides update/reset functionality.
  *
@@ -57,13 +82,18 @@ const DEFAULT_SETTINGS: TimerSettings = {
  * resetSettings();
  */
 export function useSettings() {
-  const [settings, setSettings] = useLocalStorage<TimerSettings>(
+  const [storedSettings, setSettings] = useLocalStorage<TimerSettings>(
     STORAGE_KEYS.SETTINGS,
     DEFAULT_SETTINGS,
   );
 
+  const settings = useMemo(
+    () => sanitizeTimerSettings(storedSettings),
+    [storedSettings],
+  );
+
   const updateSettings = (updates: Partial<TimerSettings>) => {
-    setSettings({ ...settings, ...updates });
+    setSettings((prev) => sanitizeTimerSettings({ ...prev, ...updates }));
   };
 
   const resetSettings = () => {

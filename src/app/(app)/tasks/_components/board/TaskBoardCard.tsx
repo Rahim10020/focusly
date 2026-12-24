@@ -4,9 +4,11 @@
 
 "use client";
 
-import { type DragEvent } from "react";
+import { useState, type DragEvent } from "react";
 import { Task, Tag } from "@/types";
 import Button from "@/components/ui/Button";
+import { DeleteConfirmationModal } from "@/components/shared/DeleteConfirmationModal";
+import { TaskService } from "@/lib/domain/services/TaskService";
 import CheckIcon from "@/components/shared/icons/CheckIcon";
 import { CalendarIcon } from "@/components/shared/icons";
 
@@ -41,7 +43,9 @@ export function TaskBoardCard({
   onToggleSelection,
 }: TaskBoardCardProps) {
   const isDone = task.status === "done" || task.completed;
-  const isOverdue = !isDone && Boolean(task.failedAt);
+  const isOverdue =
+    !isDone && (Boolean(task.failedAt) || TaskService.isOverdue(task));
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   return (
     <div
@@ -202,12 +206,23 @@ export function TaskBoardCard({
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => onDelete(task.id)}
+          onClick={() => setShowDeleteConfirm(true)}
           className="text-xs text-error hover:bg-error/10"
         >
           Delete
         </Button>
       </div>
+
+      <DeleteConfirmationModal
+        isOpen={showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(false)}
+        onConfirm={() => {
+          onDelete(task.id);
+          setShowDeleteConfirm(false);
+        }}
+        title="Delete Task"
+        itemName={task.title}
+      />
     </div>
   );
 }

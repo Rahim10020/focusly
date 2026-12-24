@@ -16,14 +16,12 @@ import AchievementNotification from "@/app/(app)/home/_components/achievements/A
 import { HomeNotifications } from "@/app/(app)/home/_components/HomeNotifications";
 import { TimerSettingsButton } from "@/app/(app)/home/_components/TimerSettingsButton";
 import { useTasks } from "@/hooks/useTasks";
-import { useCachedStats } from "@/hooks/useCachedStats";
+import { useStats } from "@/hooks/useStats";
 import { useAchievements } from "@/hooks/useAchievements";
 import { useTags } from "@/hooks/useTags";
-import { useTaskNotifications } from "@/hooks/useTaskNotifications";
 import { useNotificationsContext } from "@/components/providers/NotificationsProvider";
 import { useSession } from "@/hooks/useAuth";
 import { Task } from "@/types";
-import type { PomodoroSession } from "@/types";
 import { getAllImminentTasks } from "@/lib/utils/taskUtils";
 import { ROUTES } from "@/constants";
 import { MyLoader } from "@/components/shared/MyLoader";
@@ -31,11 +29,10 @@ import { AddPlusIcon } from "@/components/shared/icons";
 
 export default function HomePage() {
   const router = useRouter();
-  const { data: session, status } = useSession();
+  const { status } = useSession();
   const taskInputRef = useRef<HTMLInputElement>(null);
   const [showAllUpcomingTasks, setShowAllUpcomingTasks] = useState(false);
-  const [achievementCheckPending, setAchievementCheckPending] = useState(false);
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [timerRef, setTimerRef] = useState<{
     start: () => void;
     pause: () => void;
@@ -62,26 +59,11 @@ export default function HomePage() {
     reorderTasks,
   } = useTasks();
 
-  const {
-    updateTaskStats,
-    addSession,
-    getTodayFocusTime,
-    stats,
-    refreshStats,
-    invalidateCache,
-  } = useCachedStats();
+  const { addSession, sessions } = useStats();
   const { tags } = useTags();
-  const {
-    newlyUnlocked,
-    clearNewlyUnlocked,
-    checkAchievements,
-    checkTimeBasedAchievements,
-  } = useAchievements();
-
-  // Enable task notifications
-  useTaskNotifications({
+  const { announcedAchievement, dismissAnnouncement } = useAchievements({
+    sessions,
     tasks,
-    enabled: typeof window !== "undefined" && session !== null,
   });
 
   const { notifications } = useNotificationsContext();
@@ -91,78 +73,6 @@ export default function HomePage() {
       router.replace(ROUTES.SIGN_IN);
     }
   }, [status, router]);
-
-  // useRef for frequently changing values (Pomodoro optimization)
-  const statsRef = useRef(stats);
-  const tasksRef = useRef(tasks);
-
-  useEffect(() => {
-    statsRef.current = stats;
-    tasksRef.current = tasks;
-  }, [stats, tasks]);
-
-  // Update task stats
-  useEffect(() => {
-    const completedTasks = tasks.filter((task) => task.completed).length;
-    updateTaskStats(tasks.length, completedTasks);
-  }, [tasks, updateTaskStats]);
-
-  // Achievement check with useRef to avoid repeated calls
-  const prevStatsRef = useRef({
-    totalSessions: 0,
-    completedTasks: 0,
-    streak: 0,
-    todayFocusMinutes: 0,
-  });
-
-  const todayFocusMinutes = useMemo(
-    () => Math.floor(getTodayFocusTime() / 60),
-    [getTodayFocusTime],
-  );
-
-  const currentStats = useMemo(
-    () => ({
-      totalSessions: stats.totalSessions,
-      completedTasks: stats.completedTasks,
-      streak: stats.streak,
-      todayFocusMinutes,
-    }),
-    [
-      stats.totalSessions,
-      stats.completedTasks,
-      stats.streak,
-      todayFocusMinutes,
-    ],
-  );
-
-  useEffect(() => {
-    const hasChanged =
-      prevStatsRef.current.totalSessions !== currentStats.totalSessions ||
-      prevStatsRef.current.completedTasks !== currentStats.completedTasks ||
-      prevStatsRef.current.streak !== currentStats.streak ||
-      prevStatsRef.current.todayFocusMinutes !== currentStats.todayFocusMinutes;
-
-    if (hasChanged) {
-      const tid = window.setTimeout(() => setAchievementCheckPending(true), 0);
-      return () => clearTimeout(tid);
-    }
-  }, [currentStats]);
-
-  // Debouncing/batching checkAchievements to avoid repeated calls
-  useEffect(() => {
-    if (achievementCheckPending) {
-      const timer = setTimeout(async () => {
-        checkAchievements(currentStats);
-        setAchievementCheckPending(false);
-      }, 2000);
-
-      return () => clearTimeout(timer);
-    }
-  }, [achievementCheckPending, checkAchievements, currentStats]);
-
-  const triggerAchievementCheck = useCallback(() => {
-    setAchievementCheckPending(true);
-  }, []);
 
   // Task handlers
   const handleQuickAddTask = useCallback(
@@ -178,37 +88,24 @@ export default function HomePage() {
 
   const handleEditTask = useCallback(
     (task: Task) => {
-      setEditingTask(task);
+      setEditingTaskId(task.id);
     },
     [],
-  );
-
-  const handlePomodoroComplete = useCallback(
-    (taskId: string) => {
-      incrementPomodoro(taskId);
-      const hour = new Date().getHours();
-      checkTimeBasedAchievements(hour);
-    },
-    [incrementPomodoro, checkTimeBasedAchievements],
-  );
-
-  const handleSessionComplete = useCallback(
-    async (pomodoroSession: PomodoroSession) => {
-      await addSession(pomodoroSession);
-      if (invalidateCache) invalidateCache();
-      if (refreshStats) await refreshStats();
-      triggerAchievementCheck();
-    },
-    [addSession, invalidateCache, refreshStats, triggerAchievementCheck],
   );
 
   // Memoize expensive computations
   const allImminentTasks = useMemo(() => getAllImminentTasks(tasks), [tasks]);
   const displayedTasks = useMemo(
     () =>
-      showAllUpcomingTasks ? allImminentTasks : allImminentTasks.slice(0, 5),
-    [allImminentTasks, showAllUpcomingTasks],
+      showAllUpcomingTasks
+        ? allImminentTasks
+        : // The task just added always shows, even past the first five
+          allImminentTasks.filter(
+            (task, index) => index < 5 || task.id === lastAddedTaskId,
+          ),
+    [allImminentTasks, showAllUpcomingTasks, lastAddedTaskId],
   );
+  const editingTask = tasks.find((task) => task.id === editingTaskId);
   const hasMoreTasksThanDisplayed = allImminentTasks.length > 5;
 
   // Timer keyboard shortcuts (Space, R, S, N) — kept, but handled locally
@@ -218,10 +115,15 @@ export default function HomePage() {
       if (
         target.tagName === "INPUT" ||
         target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
         target.isContentEditable
       ) {
         return;
       }
+      // Leave the browser its own shortcuts (Ctrl+R, Ctrl+S...)
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      // Space already presses the focused button
+      if (event.key === " " && target.closest("button, a")) return;
 
       switch (event.key.toLowerCase()) {
         case " ":
@@ -267,8 +169,8 @@ export default function HomePage() {
           activeTaskId={activeTaskId}
           tasks={tasks}
           onSelectTask={setActiveTask}
-          onSessionComplete={handleSessionComplete}
-          onPomodoroComplete={handlePomodoroComplete}
+          onSessionComplete={addSession}
+          onPomodoroComplete={incrementPomodoro}
           onTimerRefReady={setTimerRef}
         />
       </CardContent>
@@ -357,24 +259,20 @@ export default function HomePage() {
       </div>
 
       {/* Achievement Notifications */}
-      {newlyUnlocked.map((achievement, index) => (
+      {announcedAchievement && (
         <AchievementNotification
-          key={`${achievement.id}-${index}`}
-          achievement={achievement}
-          onClose={() => {
-            if (index === newlyUnlocked.length - 1) {
-              clearNewlyUnlocked();
-            }
-          }}
+          key={announcedAchievement.id}
+          achievement={announcedAchievement}
+          onClose={dismissAnnouncement}
         />
-      ))}
+      )}
 
       {/* Task Edit Modal */}
       {editingTask && (
         <TaskViewModal
           key={editingTask.id}
           task={editingTask}
-          onClose={() => setEditingTask(null)}
+          onClose={() => setEditingTaskId(null)}
           onUpdate={(updates) => updateTask(editingTask.id, updates)}
           onAddSubTask={(title) => addSubTask(editingTask.id, title)}
           onToggleSubTask={(subTaskId) =>

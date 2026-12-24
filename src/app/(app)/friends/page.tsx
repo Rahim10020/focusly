@@ -10,7 +10,7 @@
 import { useEffect, useState } from "react";
 import { useSession } from "@/hooks/useAuth";
 import { useRouter } from "next/navigation";
-import { debounce } from "@/lib/utils/debounce";
+import { readApiError } from "@/lib/utils/apiError";
 import { FriendsHeader } from "@/app/(app)/friends/_components/FriendsHeader";
 import { UserSearch } from "@/app/(app)/friends/_components/UserSearch";
 import { PendingRequests } from "@/app/(app)/friends/_components/PendingRequests";
@@ -24,9 +24,6 @@ interface User {
   id: string;
   username: string | null;
   avatar_url?: string | null;
-  stats?: {
-    completed_tasks: number;
-  };
 }
 
 /**
@@ -69,6 +66,8 @@ export default function FriendsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<User[]>([]);
   const [searching, setSearching] = useState(false);
+  /** Friends and pending requests: no need to offer "Add Friend" again */
+  const [relatedUserIds, setRelatedUserIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (status === "loading") return;
@@ -92,6 +91,13 @@ export default function FriendsPage() {
       const responseData = await response.json();
       // Extract friends array from the API response wrapper
       const data: Friend[] = responseData.data || [];
+      setRelatedUserIds(
+        new Set(
+          data
+            .filter((friend) => friend.status !== "rejected")
+            .flatMap((friend) => [friend.sender_id, friend.receiver_id]),
+        ),
+      );
       // Filter to only accepted friends
       const acceptedFriends = data.filter(
         (friend) => friend.status === "accepted",
@@ -142,8 +148,7 @@ export default function FriendsPage() {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || "Failed to accept friend request");
+        throw new Error(await readApiError(response, "Failed to accept friend request"));
       }
 
       // Refresh data
@@ -175,8 +180,7 @@ export default function FriendsPage() {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || "Failed to reject friend request");
+        throw new Error(await readApiError(response, "Failed to reject friend request"));
       }
 
       // Refresh data
@@ -192,37 +196,43 @@ export default function FriendsPage() {
     }
   };
 
-  const searchUsers = debounce(async (query: string) => {
-    if (!query.trim()) {
-      setSearchResults([]);
-      setSearching(false);
-      return;
-    }
+  // Search once the typing pauses, and only keep the latest answer
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (!query) return;
 
-    setSearching(true);
-    try {
-      const response = await fetch(API_DYNAMIC_ROUTES.USERS_SEARCH(query));
-      if (!response.ok) {
-        throw new Error("Failed to search users");
+    let isLatest = true;
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(API_DYNAMIC_ROUTES.USERS_SEARCH(query));
+        if (!response.ok) {
+          throw new Error(
+            await readApiError(response, "Failed to search users"),
+          );
+        }
+        const { data } = await response.json();
+        if (isLatest) setSearchResults(data || []);
+      } catch (err) {
+        if (isLatest) {
+          setSearchResults([]);
+          actionError(err, "Failed to search users.");
+        }
+      } finally {
+        if (isLatest) setSearching(false);
       }
-      const responseData = await response.json();
-      // Extract users array from the API response wrapper
-      const data = responseData.data || [];
-      // Filter out current user and existing friends
-      const friendIds = friends.map((f) =>
-        f.sender_id === session?.user?.id ? f.receiver_id : f.sender_id,
-      );
-      const filtered = data.filter(
-        (user: User) =>
-          user.id !== session?.user?.id && !friendIds.includes(user.id),
-      );
-      setSearchResults(filtered);
-    } catch (err) {
-      console.error("Error searching users:", err);
-    } finally {
-      setSearching(false);
-    }
-  }, 300);
+    }, 300);
+
+    return () => {
+      isLatest = false;
+      clearTimeout(timer);
+    };
+  }, [searchQuery, actionError]);
+
+  const handleSearchChange = (query: string) => {
+    setSearchQuery(query);
+    setSearching(query.trim().length > 0);
+    if (!query.trim()) setSearchResults([]);
+  };
 
   const handleSendFriendRequest = async (userId: string) => {
     try {
@@ -235,12 +245,11 @@ export default function FriendsPage() {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || "Failed to send friend request");
+        throw new Error(await readApiError(response, "Failed to send friend request"));
       }
 
       // Remove from search results
-      setSearchResults((prev) => prev.filter((u) => u.id !== userId));
+      setRelatedUserIds((prev) => new Set(prev).add(userId));
       actionSuccess("Friend request sent.");
     } catch (err) {
       actionError(err, "Failed to send friend request.");
@@ -261,8 +270,7 @@ export default function FriendsPage() {
       );
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || "Failed to remove friend");
+        throw new Error(await readApiError(response, "Failed to remove friend"));
       }
 
       // Refresh friends list
@@ -288,11 +296,10 @@ export default function FriendsPage() {
         <UserSearch
           searchQuery={searchQuery}
           searching={searching}
-          searchResults={searchResults}
-          onSearchChange={(query) => {
-            setSearchQuery(query);
-            searchUsers(query);
-          }}
+          searchResults={searchResults.filter(
+            (user) => !relatedUserIds.has(user.id),
+          )}
+          onSearchChange={handleSearchChange}
           onSendFriendRequest={handleSendFriendRequest}
         />
 

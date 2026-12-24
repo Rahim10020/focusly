@@ -12,6 +12,7 @@ import TaskFormContent from "./TaskFormContent";
 import TaskFormContentFullscreen from "./TaskFormContentFullscreen";
 import TaskModalFooter from "./TaskModalFooter";
 import { Priority, SubDomain } from "@/types";
+import { DateTimeService } from "@/lib/domain/services/DateTimeService";
 
 /**
  * Props for the TaskModal component.
@@ -19,7 +20,8 @@ import { Priority, SubDomain } from "@/types";
 interface TaskModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (taskData: TaskFormData) => void;
+  /** The form stays open until this ends, and keeps its content on failure */
+  onSave: (taskData: TaskFormData) => void | Promise<void>;
   initialData?: TaskFormData;
 }
 
@@ -84,14 +86,10 @@ function TaskModalContent({
   );
   const [selectedTags] = useState<string[]>(() => initialData?.tags || []);
   const [dueDate, setDueDate] = useState(() =>
-    initialData?.dueDate
-      ? new Date(initialData.dueDate).toISOString().split("T")[0]
-      : "",
+    DateTimeService.toDateInput(initialData?.dueDate),
   );
   const [startDate, setStartDate] = useState(() =>
-    initialData?.startDate
-      ? new Date(initialData.startDate).toISOString().split("T")[0]
-      : "",
+    DateTimeService.toDateInput(initialData?.startDate),
   );
   const [startTime, setStartTime] = useState(
     () => initialData?.startTime || "",
@@ -123,15 +121,18 @@ function TaskModalContent({
     () => initialData?.recurrenceEndDate || "",
   );
 
-  const handleSubmit = () => {
-    if (!title.trim()) return;
+  const [isSaving, setIsSaving] = useState(false);
 
-    onSave({
+  const handleSubmit = async () => {
+    if (!title.trim() || isSaving) return;
+
+    setIsSaving(true);
+    await onSave({
       title: title.trim(),
       priority,
       tags: selectedTags.length > 0 ? selectedTags : undefined,
-      dueDate: dueDate ? new Date(dueDate).getTime() : undefined,
-      startDate: startDate ? new Date(startDate).getTime() : undefined,
+      dueDate: DateTimeService.parseDateInput(dueDate, "end"),
+      startDate: DateTimeService.parseDateInput(startDate),
       startTime: startTime || undefined,
       endTime: endTime || undefined,
       estimatedDuration: estimatedDuration
@@ -152,8 +153,7 @@ function TaskModalContent({
       recurrenceEndDate:
         isRecurring && recurrenceEndDate ? recurrenceEndDate : undefined,
     });
-
-    onClose();
+    setIsSaving(false);
   };
 
   const modalClasses = isFullScreen
@@ -245,6 +245,7 @@ function TaskModalContent({
         <TaskModalFooter
           isEditing={!!initialData}
           isValid={!!title.trim()}
+          isSaving={isSaving}
           onClose={onClose}
           onSubmit={handleSubmit}
         />

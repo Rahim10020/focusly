@@ -37,6 +37,14 @@ export const UpdateNotificationSchema = z
   );
 
 /**
+ * Schema for marking every notification as read
+ * PUT /api/notifications
+ */
+export const MarkAllNotificationsReadSchema = z.object({
+  read: z.literal(true),
+});
+
+/**
  * Schema for query parameters when listing notifications
  * GET /api/notifications
  */

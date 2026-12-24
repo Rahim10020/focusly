@@ -5,7 +5,7 @@
  */
 
 import jsPDF from "jspdf";
-import "jspdf-autotable";
+import autoTable from "jspdf-autotable";
 import { format } from "date-fns";
 
 // Type definitions for better type safety
@@ -145,7 +145,7 @@ export const addTasksTable = (
   startY: number,
   compact: boolean = false,
 ): number => {
-  (doc as any).autoTable({
+  autoTable(doc, {
     startY,
     head: compact
       ? [["Task", "Priority", "Domain", "Done", "Start", "Due", "Poms"]]
@@ -189,7 +189,7 @@ export const addDomainStatsTable = (
   data: string[][],
   startY: number,
 ): number => {
-  (doc as any).autoTable({
+  autoTable(doc, {
     startY,
     head: [["Domain", "Total Tasks", "Completed", "Completion Rate"]],
     body: data,
@@ -217,7 +217,7 @@ export const addSessionsTable = (
   data: string[][],
   startY: number,
 ): number => {
-  (doc as any).autoTable({
+  autoTable(doc, {
     startY,
     head: [["Date & Time", "Duration", "Task"]],
     body: data,

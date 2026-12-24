@@ -405,6 +405,7 @@ export type Database = {
           recurrence_pattern: string | null
           start_date: string | null
           start_time: string | null
+          status: string | null
           sub_domain: string | null
           tags: string[] | null
           title: string
@@ -435,6 +436,7 @@ export type Database = {
           recurrence_pattern?: string | null
           start_date?: string | null
           start_time?: string | null
+          status?: string | null
           sub_domain?: string | null
           tags?: string[] | null
           title: string
@@ -465,6 +467,7 @@ export type Database = {
           recurrence_pattern?: string | null
           start_date?: string | null
           start_time?: string | null
+          status?: string | null
           sub_domain?: string | null
           tags?: string[] | null
           title?: string
@@ -542,6 +545,41 @@ export type Database = {
         Args: { p_task_id: string; p_user_id: string }
         Returns: Json
       }
+      compute_user_stats: {
+        Args: { p_since?: string; p_user_id?: string }
+        Returns: {
+          completed_tasks: number
+          longest_streak: number
+          streak: number
+          tasks_completed_today: number
+          total_focus_time: number
+          total_sessions: number
+          total_tasks: number
+          user_id: string
+        }[]
+      }
+      get_leaderboard: {
+        Args: {
+          p_limit?: number
+          p_offset?: number
+          p_since?: string
+          p_sort?: string
+          p_user_id?: string
+        }
+        Returns: {
+          avatar_url: string | null
+          completed_tasks: number
+          id: string
+          longest_streak: number
+          rank: number
+          streak: number
+          total_focus_time: number
+          total_sessions: number
+          total_tasks: number
+          total_users: number
+          username: string | null
+        }[]
+      }
       get_tasks_with_subtasks: {
         Args: { p_user_id: string }
         Returns: {
@@ -566,6 +604,7 @@ export type Database = {
           start_date: string
           start_time: string
           sub_domain: string
+          status: string | null
           subtasks: Json
           tags: string[]
           title: string

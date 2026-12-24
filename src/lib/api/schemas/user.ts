@@ -33,6 +33,14 @@ export const UpdateUserProfileSchema = z.object({
 });
 
 /**
+ * Schema for searching users by username
+ * GET /api/users
+ */
+export const SearchUsersQuerySchema = z.object({
+  search: z.string().trim().min(1).max(50),
+});
+
+/**
  * Schema for query parameters when getting leaderboard
  * GET /api/leaderboard
  */
@@ -43,11 +51,14 @@ const LegacyLeaderboardTimeframeSchema = z.enum([
   "all_time",
 ]);
 const LeaderboardTimeFilterSchema = z.enum(["all", "week", "month"]);
+const LeaderboardSortSchema = z.enum(["tasks", "time", "streak"]);
 
 export const LeaderboardQuerySchema = z
   .object({
     // New filter used by UI
     timeFilter: LeaderboardTimeFilterSchema.optional(),
+    // Metric used for the ranking
+    sortBy: LeaderboardSortSchema.default("tasks"),
     // Legacy filter kept for backward compatibility
     timeframe: LegacyLeaderboardTimeframeSchema.optional(),
     page: z.coerce.number().int().positive().default(1),
@@ -64,6 +75,7 @@ export const LeaderboardQuerySchema = z
       : undefined;
 
     return {
+      sortBy: input.sortBy,
       page: input.page,
       limit: input.limit,
       timeFilter: input.timeFilter ?? fallbackFromLegacy ?? "all",

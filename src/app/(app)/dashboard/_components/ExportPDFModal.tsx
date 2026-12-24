@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Modal from "@/components/shared/Modal";
 import Button from "@/components/ui/Button";
+import { useAppToast } from "@/hooks/useAppToast";
 
 export interface ExportOptions {
   includeStats: boolean;
@@ -33,6 +34,7 @@ export default function ExportPDFModal({
     format: "detailed",
   });
   const [isExporting, setIsExporting] = useState(false);
+  const { actionError } = useAppToast();
 
   const handleExport = async () => {
     setIsExporting(true);
@@ -41,6 +43,7 @@ export default function ExportPDFModal({
       onClose();
     } catch (error) {
       console.error("Export failed:", error);
+      actionError(error, "Failed to export the PDF.");
     } finally {
       setIsExporting(false);
     }

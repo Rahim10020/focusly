@@ -80,15 +80,21 @@ async function getAuthContext(req: any): Promise<AuthContext | undefined> {
     }
   }
 
-  // Fallback to session cookie (less secure but needed for server-side renders)
+  // Fallback to session cookie. The cookie comes from the browser, so its user
+  // only counts once the auth server has confirmed the token.
   const {
     data: { session },
   } = await supabase.auth.getSession();
+  if (!session) return undefined;
 
-  if (session?.user?.id) {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser(session.access_token);
+
+  if (user?.id) {
     return {
-      userId: session.user.id,
-      userEmail: session.user.email || "",
+      userId: user.id,
+      userEmail: user.email || "",
       sessionToken: session.access_token,
     };
   }
@@ -104,22 +110,25 @@ export function withAuthRequired(): ApiMiddleware {
       validatedData: unknown,
       ...args: unknown[]
     ) => {
+      let authContext: AuthContext | undefined;
       try {
-        const authContext = await getAuthContext(req);
-        if (!authContext?.userId || !authContext.sessionToken) {
-          return Errors.unauthorized();
-        }
-
-        return await (handler as any)(
-          req,
-          context,
-          validatedData,
-          authContext,
-          ...args,
-        );
-      } catch (error) {
+        authContext = await getAuthContext(req);
+      } catch {
         return Errors.internal("Authentication failed");
       }
+
+      if (!authContext?.userId || !authContext.sessionToken) {
+        return Errors.unauthorized();
+      }
+
+      // Outside the try: an error in the route is not an authentication error
+      return (handler as any)(
+        req,
+        context,
+        validatedData,
+        authContext,
+        ...args,
+      );
     };
   };
 }
@@ -132,24 +141,20 @@ export function withOptionalAuth(): ApiMiddleware {
       validatedData: unknown,
       ...args: unknown[]
     ) => {
+      let authContext: AuthContext | undefined;
       try {
-        const authContext = await getAuthContext(req);
-
-        return await (handler as any)(
-          req,
-          context,
-          validatedData,
-          authContext,
-          ...args,
-        );
-      } catch (error) {
-        return await (handler as ApiHandler)(
-          req,
-          context,
-          validatedData,
-          ...args,
-        );
+        authContext = await getAuthContext(req);
+      } catch {
+        // Continue as a guest
       }
+
+      return (handler as any)(
+        req,
+        context,
+        validatedData,
+        authContext,
+        ...args,
+      );
     };
   };
 }

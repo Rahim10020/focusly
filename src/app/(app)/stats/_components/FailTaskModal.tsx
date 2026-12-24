@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import { Task } from "@/types";
+import { DateTimeService } from "@/lib/domain/services/DateTimeService";
 import { useAppToast } from "@/hooks/useAppToast";
 
 interface FailTaskModalProps {
   task: Task;
   isOpen: boolean;
+  initialAction?: Action;
   onClose: () => void;
   onConfirm: (updates: Partial<Task>) => void;
 }
@@ -16,10 +18,11 @@ type Action = "fail" | "postpone" | "cancel";
 export function FailTaskModal({
   task,
   isOpen,
+  initialAction = "fail",
   onClose,
   onConfirm,
 }: FailTaskModalProps) {
-  const [action, setAction] = useState<Action>("fail");
+  const [action, setAction] = useState<Action>(initialAction);
   const [reason, setReason] = useState("");
   const [newDate, setNewDate] = useState("");
   const { validationError } = useAppToast();
@@ -43,14 +46,15 @@ export function FailTaskModal({
           return;
         }
         updates = {
-          dueDate: new Date(newDate).getTime(),
+          dueDate: DateTimeService.parseDateInput(newDate, "end"),
+          failedAt: undefined,
         };
         break;
 
       case "cancel":
         updates = {
-          completed: true,
-          completedAt: Date.now(),
+          status: "cancelled",
+          failedAt: undefined,
           notes: (task.notes || "") + "\n[Cancelled]",
         };
         break;
@@ -60,7 +64,7 @@ export function FailTaskModal({
     onClose();
     setReason("");
     setNewDate("");
-    setAction("fail");
+    setAction(initialAction);
   };
 
   return (

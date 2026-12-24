@@ -3,6 +3,7 @@
  */
 
 import { TIME_MS } from "@/constants";
+import { DateTimeService } from "@/lib/domain/services/DateTimeService";
 
 /**
  * Props for the DueDateBadge component.
@@ -42,7 +43,7 @@ export default function DueDateBadge({
 }: DueDateBadgeProps) {
   const now = Date.now();
 
-  const isOverdue = dueDate < now && !completed;
+  const isOverdue = DateTimeService.isDueDatePast(dueDate, now) && !completed;
   const isDueToday =
     new Date(dueDate).toDateString() === new Date(now).toDateString();
   const isTomorrow =

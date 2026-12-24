@@ -1,166 +1,72 @@
 /**
- * @fileoverview Task-specific notifications hook.
- * Monitors tasks for upcoming start times and due dates,
- * sending browser notifications for reminders and overdue tasks.
+ * @fileoverview Task reminders hook.
+ * Watches the tasks stored on the device, whatever the page, and reminds the
+ * user of start times and due dates.
  */
 
 import { useEffect } from "react";
-import { Task } from "@/types";
+import type { Task } from "@/types";
 import { TIME_MS } from "@/constants";
+import { ReminderService } from "@/lib/domain/services/ReminderService";
+import { StorageService } from "@/lib/domain/services/StorageService";
+import { showBrowserNotification } from "@/lib/utils/browserNotification";
+import { playNotificationSound } from "@/lib/utils/notificationSounds";
+import { useAppToast } from "@/hooks/useAppToast";
+
+const REMINDER_MEMORY_MS = 7 * TIME_MS.DAY;
 
 /**
- * Configuration props for useTaskNotifications hook.
- * @interface UseTaskNotificationsProps
+ * Returns the reminders not shown yet, and remembers them as shown.
  */
-interface UseTaskNotificationsProps {
-  /** Array of tasks to monitor for notifications */
-  tasks: Task[];
-  /** Whether notifications are enabled */
-  enabled: boolean;
+function takeNewReminders(now: number) {
+  const tasks = StorageService.getLocal<Task[]>("TASKS") ?? [];
+  const shown =
+    StorageService.getLocal<Record<string, number>>("SHOWN_REMINDERS") ?? {};
+  const reminders = ReminderService.getDueReminders(tasks, now).filter(
+    (reminder) => !shown[reminder.key],
+  );
+  if (reminders.length === 0) return reminders;
+
+  const recent = Object.entries(shown).filter(
+    ([, shownAt]) => now - shownAt < REMINDER_MEMORY_MS,
+  );
+  StorageService.setLocal("SHOWN_REMINDERS", {
+    ...Object.fromEntries(recent),
+    ...Object.fromEntries(reminders.map((reminder) => [reminder.key, now])),
+  });
+  return reminders;
 }
 
 /**
- * Hook for monitoring tasks and sending time-based notifications.
- * Checks for upcoming task start times and overdue tasks,
- * sending browser notifications when appropriate.
+ * Checks the tasks every minute and shows each reminder once: in the browser
+ * when notifications are allowed, in the app otherwise.
  *
- * @param {UseTaskNotificationsProps} props - Configuration props
- * @param {Task[]} props.tasks - Tasks to monitor
- * @param {boolean} props.enabled - Whether to enable notifications
- * @returns {Object} Notification control functions
- * @returns {Function} returns.requestPermission - Request notification permission
- *
- * @example
- * const { requestPermission } = useTaskNotifications({
- *   tasks: allTasks,
- *   enabled: notificationsEnabled
- * });
- *
- * // Request permission when user enables notifications
- * const handleEnableNotifications = async () => {
- *   const granted = await requestPermission();
- *   if (granted) {
- *     setNotificationsEnabled(true);
- *   }
- * };
+ * @param enabled - Whether a user is signed in
  */
-export function useTaskNotifications({
-  tasks,
-  enabled,
-}: UseTaskNotificationsProps) {
+export function useTaskNotifications(enabled: boolean) {
+  const { infoMessage } = useAppToast();
+
   useEffect(() => {
-    if (!enabled || typeof window === "undefined") return;
+    if (!enabled) return;
 
-    // Request notification permission
-    if ("Notification" in window && Notification.permission === "default") {
-      Notification.requestPermission();
-    }
+    const checkTasks = () => {
+      const reminders = takeNewReminders(Date.now());
+      if (reminders.length === 0) return;
 
-    // Check for tasks starting soon
-    const checkUpcomingTasks = () => {
-      const now = Date.now();
-      const oneHourFromNow = now + TIME_MS.HOUR;
-
-      tasks.forEach((task) => {
-        if (task.completed || !task.startDate) return;
-
-        const taskStartTime = task.startDate;
-
-        // If task has a start time, combine it with the date
-        if (task.startTime) {
-          const [hours, minutes] = task.startTime.split(":").map(Number);
-          const taskDate = new Date(task.startDate);
-          taskDate.setHours(hours, minutes, 0, 0);
-
-          const timeUntilStart = taskDate.getTime() - now;
-
-          // Notify 1 hour before
-          if (timeUntilStart > 0 && timeUntilStart <= TIME_MS.HOUR) {
-            showNotification(
-              `Task starting soon: ${task.title}`,
-              `Starts in ${Math.round(timeUntilStart / TIME_MS.MINUTE)} minutes`,
-              task.id,
-            );
-          }
-          // Notify when task starts
-          else if (timeUntilStart >= -TIME_MS.MINUTE && timeUntilStart <= 0) {
-            showNotification(
-              `Task starting now: ${task.title}`,
-              task.notes || "Time to focus!",
-              task.id,
-            );
-          }
-        }
-        // If no start time but has start date, check if it's today
-        else if (taskStartTime <= oneHourFromNow && taskStartTime >= now) {
-          showNotification(
-            `Task scheduled for today: ${task.title}`,
-            task.notes || "Don't forget this task!",
-            task.id,
-          );
-        }
-      });
-
-      // Check for overdue tasks
-      tasks.forEach((task) => {
-        if (task.completed || !task.dueDate) return;
-
-        if (task.dueDate < now) {
-          const daysOverdue = Math.floor((now - task.dueDate) / TIME_MS.DAY);
-          if (daysOverdue === 0) {
-            showNotification(
-              `Overdue task: ${task.title}`,
-              "This task is overdue today!",
-              task.id,
-            );
-          }
-        }
-      });
-    };
-
-    const showNotification = (title: string, body: string, taskId: string) => {
-      if ("Notification" in window && Notification.permission === "granted") {
-        // Check if we already showed this notification recently (within last hour)
-        const notifKey = `notif_${taskId}_${title}`;
-        const lastShown = localStorage.getItem(notifKey);
-        if (lastShown && Date.now() - parseInt(lastShown) < TIME_MS.HOUR) {
-          return; // Don't spam notifications
-        }
-
-        const notification = new Notification(title, {
+      void playNotificationSound("task");
+      reminders.forEach(async ({ taskId, title, body }) => {
+        const shown = await showBrowserNotification(title, {
           body,
           icon: "/icon-192.png",
           badge: "/icon-192.png",
           tag: taskId,
-          requireInteraction: false,
         });
-
-        notification.onclick = () => {
-          window.focus();
-          notification.close();
-        };
-
-        // Store that we showed this notification
-        localStorage.setItem(notifKey, Date.now().toString());
-      }
+        if (!shown) infoMessage(body, title);
+      });
     };
 
-    // Check immediately
-    checkUpcomingTasks();
-
-    // Check every 5 minutes
-    const interval = setInterval(checkUpcomingTasks, 5 * TIME_MS.MINUTE);
-
+    checkTasks();
+    const interval = setInterval(checkTasks, TIME_MS.MINUTE);
     return () => clearInterval(interval);
-  }, [tasks, enabled]);
-
-  const requestPermission = async () => {
-    if ("Notification" in window) {
-      const permission = await Notification.requestPermission();
-      return permission === "granted";
-    }
-    return false;
-  };
-
-  return { requestPermission };
+  }, [enabled, infoMessage]);
 }

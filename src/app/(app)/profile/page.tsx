@@ -32,10 +32,11 @@ import { useAppToast } from "@/hooks/useAppToast";
 
 export default function ProfilePage() {
   const { data: session, status } = useSession();
-  const { validationError, actionError, infoMessage } = useAppToast();
+  const { actionSuccess, validationError, actionError, infoMessage } =
+    useAppToast();
   const [isEditing, setIsEditing] = useState(false);
-  const [name, setName] = useState(session?.user?.name || "");
-  const [email, setEmail] = useState(session?.user?.email || "");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -96,7 +97,20 @@ export default function ProfilePage() {
     }
   };
 
+  const handleEdit = () => {
+    setName(session.user.name || "");
+    setEmail(session.user.email || "");
+    setIsEditing(true);
+  };
+
   const handleSave = async () => {
+    const newName = name.trim();
+    const newEmail = email.trim();
+    if (!newName || !newEmail) {
+      validationError("Please fill in your name and email.");
+      return;
+    }
+
     setIsLoading(true);
     try {
       const supabase = getSupabaseClientOrNull();
@@ -123,12 +137,23 @@ export default function ProfilePage() {
         imageUrl = publicUrl;
       }
 
-      const emailChanged = email !== session.user?.email;
+      const emailChanged = newEmail !== session.user?.email;
 
-      if (name !== session.user?.name || imageUrl !== session.user?.image) {
+      if (newName !== session.user?.name || imageUrl !== session.user?.image) {
+        // What friends and the leaderboard show
+        const { error: profileError } = await supabase
+          .from("profiles")
+          .update({ username: newName, avatar_url: imageUrl })
+          .eq("id", session.user.id);
+        if (profileError?.code === "23505") {
+          validationError("This name is already taken.");
+          return;
+        }
+        if (profileError) throw profileError;
+
         const { error } = await supabase.auth.updateUser({
           data: {
-            full_name: name,
+            full_name: newName,
             avatar_url: imageUrl,
           },
         });
@@ -137,7 +162,7 @@ export default function ProfilePage() {
 
       if (emailChanged) {
         const { error } = await supabase.auth.updateUser(
-          { email: email },
+          { email: newEmail },
           {
             emailRedirectTo: `${window.location.origin}/verify-email`,
           },
@@ -146,19 +171,18 @@ export default function ProfilePage() {
         if (error) throw error;
 
         infoMessage(
-          `A verification email was sent to ${email}. Please check your inbox to confirm the change.`,
+          `A verification email was sent to ${newEmail}. Please check your inbox to confirm the change.`,
           "Verification Email",
         );
       }
 
-      if (!emailChanged) {
-        setIsEditing(false);
-      }
+      if (!emailChanged) actionSuccess("Profile updated.");
+      setIsEditing(false);
       setImageFile(null);
       setImagePreview(null);
     } catch (error) {
       console.error("Error updating profile:", error);
-      actionError(error, "Failed to updateSession profile.");
+      actionError(error, "Failed to update profile.");
     } finally {
       setIsLoading(false);
     }
@@ -166,8 +190,6 @@ export default function ProfilePage() {
 
   const handleCancel = () => {
     setIsEditing(false);
-    setName(session?.user?.name || "");
-    setEmail(session?.user?.email || "");
     setImageFile(null);
     setImagePreview(null);
   };
@@ -185,10 +207,12 @@ export default function ProfilePage() {
         email={email}
         imagePreview={imagePreview}
         isLoading={isLoading}
+        onNameChange={setName}
+        onEmailChange={setEmail}
         onImageChange={handleImageChange}
         onSave={handleSave}
         onCancel={handleCancel}
-        onEditToggle={() => setIsEditing(true)}
+        onEditToggle={handleEdit}
       />
 
       <ProfileStatsGrid

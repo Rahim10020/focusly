@@ -31,6 +31,7 @@ export const ROUTES = {
 
 export const DYNAMIC_ROUTES = {
   USER_PROFILE: (userId: string) => `/users/${userId}`,
+  TASKS_ADDED: (taskId: string) => `/tasks?added=${taskId}`,
   TASKS_EDIT: (taskId: string) => `/tasks?edit=${taskId}`,
 } as const;
 

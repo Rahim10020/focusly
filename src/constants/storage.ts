@@ -20,6 +20,9 @@ export const STORAGE_KEYS = {
   SETTINGS: "focusly_settings",
   SOUND_ENABLED: "focusly_sound_enabled",
 
+  // Reminders already shown on this device
+  SHOWN_REMINDERS: "focusly_shown_reminders",
+
   // Gamification
   ACHIEVEMENTS: "focusly_achievements",
   NOTIFIED_ACHIEVEMENTS: "focusly_notified_achievements",

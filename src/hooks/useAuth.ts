@@ -1,9 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
 import { getSupabaseClientOrNull } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import { ROUTES } from "@/constants";
+import {
+  claimAccountStorage,
+  clearAccountStorage,
+} from "@/lib/utils/accountStorage";
 
 export interface AuthSession {
   user: {
@@ -13,6 +18,20 @@ export interface AuthSession {
     image?: string | null;
   };
   accessToken?: string;
+}
+
+function toAuthSession(supabaseSession: Session): AuthSession {
+  const { id, email, user_metadata: metadata } = supabaseSession.user;
+  return {
+    user: {
+      id,
+      email,
+      name:
+        metadata?.full_name || metadata?.name || metadata?.username || email,
+      image: metadata?.avatar_url || metadata?.image || null,
+    },
+    accessToken: supabaseSession.access_token,
+  };
 }
 
 export function useAuth() {
@@ -44,22 +63,8 @@ export function useAuth() {
         if (!mounted) return;
 
         if (supabaseSession) {
-          setSession({
-            user: {
-              id: supabaseSession.user.id,
-              email: supabaseSession.user.email,
-              name:
-                supabaseSession.user.user_metadata?.full_name ||
-                supabaseSession.user.user_metadata?.name ||
-                supabaseSession.user.user_metadata?.username ||
-                supabaseSession.user.email,
-              image:
-                supabaseSession.user.user_metadata?.avatar_url ||
-                supabaseSession.user.user_metadata?.image ||
-                null,
-            },
-            accessToken: supabaseSession.access_token,
-          });
+          claimAccountStorage(supabaseSession.user.id);
+          setSession(toAuthSession(supabaseSession));
           setStatus("authenticated");
         } else {
           setSession(null);
@@ -82,28 +87,15 @@ export function useAuth() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, supabaseSession) => {
       if (supabaseSession) {
-        setSession({
-          user: {
-            id: supabaseSession.user.id,
-            email: supabaseSession.user.email,
-            name:
-              supabaseSession.user.user_metadata?.full_name ||
-              supabaseSession.user.user_metadata?.name ||
-              supabaseSession.user.user_metadata?.username ||
-              supabaseSession.user.email,
-            image:
-              supabaseSession.user.user_metadata?.avatar_url ||
-              supabaseSession.user.user_metadata?.image ||
-              null,
-          },
-          accessToken: supabaseSession.access_token,
-        });
+        claimAccountStorage(supabaseSession.user.id);
+        setSession(toAuthSession(supabaseSession));
         setStatus("authenticated");
       } else {
         setSession(null);
         setStatus("unauthenticated");
         // Redirect to signin when user gets signed out (session expired or manual logout)
         if (event === "SIGNED_OUT" && mounted) {
+          clearAccountStorage();
           router.push(ROUTES.SIGN_IN);
         }
       }
@@ -126,6 +118,7 @@ export const signOut = async (options?: { callbackUrl?: string }) => {
   if (supabaseClient) {
     await supabaseClient.auth.signOut();
   }
+  clearAccountStorage();
   if (options?.callbackUrl) {
     window.location.href = options.callbackUrl;
   } else {

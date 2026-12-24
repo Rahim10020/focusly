@@ -155,7 +155,7 @@ export default function AdvancedProductivityChart({
     };
   });
 
-  const maxMinutes = Math.max(...chartData.map((d) => d.minutes), 1);
+  const maxMinutes = Math.max(...chartData.map((d) => d.minutes));
   const avgMinutes = Math.round(
     chartData.reduce((sum, d) => sum + d.minutes, 0) / chartData.length,
   );

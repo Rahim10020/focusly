@@ -110,6 +110,7 @@ export function FriendsList({
                     size="sm"
                     onClick={(e) => {
                       e.stopPropagation();
+                      router.push(DYNAMIC_ROUTES.USER_PROFILE(friendId));
                     }}
                   >
                     View Profile

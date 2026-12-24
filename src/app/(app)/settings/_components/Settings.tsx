@@ -10,7 +10,8 @@ import { useState } from "react";
 import Card, { CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
-import { TimerSettings } from "@/hooks/useSettings";
+import { sanitizeTimerSettings, TimerSettings } from "@/hooks/useSettings";
+import { useAppToast } from "@/hooks/useAppToast";
 import { useStatVisibility } from "@/hooks/useStatVisibility";
 import { useNotificationsContext } from "@/components/providers/NotificationsProvider";
 import { PresetProfiles } from "./PresetProfiles";
@@ -21,6 +22,7 @@ import {
   POMODORO_CYCLES_FOR_LONG_BREAK,
   POMODORO_DURATION,
   SHORT_BREAK,
+  TIMER_DEFAULTS,
 } from "@/constants";
 
 /**
@@ -82,6 +84,7 @@ export default function Settings({
   onToggleSound,
 }: SettingsProps) {
   const { permission, requestPermission } = useNotificationsContext();
+  const { actionSuccess } = useAppToast();
   const [workMinutes, setWorkMinutes] = useState(
     Math.floor(settings.workDuration / 60),
   );
@@ -111,21 +114,43 @@ export default function Settings({
     return labels[field] || field;
   };
 
+  type TimerValues = Pick<
+    TimerSettings,
+    | "workDuration"
+    | "shortBreakDuration"
+    | "longBreakDuration"
+    | "cyclesBeforeLongBreak"
+  >;
+
+  const showTimerValues = (values: TimerValues) => {
+    setWorkMinutes(Math.floor(values.workDuration / 60));
+    setShortBreakMinutes(Math.floor(values.shortBreakDuration / 60));
+    setLongBreakMinutes(Math.floor(values.longBreakDuration / 60));
+    setCycles(values.cyclesBeforeLongBreak);
+  };
+
   const handleSave = () => {
-    onUpdateSettings({
+    const values = sanitizeTimerSettings({
+      ...settings,
       workDuration: workMinutes * 60,
       shortBreakDuration: shortBreakMinutes * 60,
       longBreakDuration: longBreakMinutes * 60,
       cyclesBeforeLongBreak: cycles,
     });
+    onUpdateSettings(values);
+    showTimerValues(values);
+    actionSuccess("Settings saved.");
+  };
+
+  const handleReset = () => {
+    onReset();
+    showTimerValues(TIMER_DEFAULTS);
+    actionSuccess("Settings reset to default.");
   };
 
   const applyPreset = (presetKey: keyof typeof PRESET_PROFILES) => {
     const preset = PRESET_PROFILES[presetKey];
-    setWorkMinutes(Math.floor(preset.workDuration / 60));
-    setShortBreakMinutes(Math.floor(preset.shortBreakDuration / 60));
-    setLongBreakMinutes(Math.floor(preset.longBreakDuration / 60));
-    setCycles(preset.cyclesBeforeLongBreak);
+    showTimerValues(preset);
 
     // Immediately apply the preset
     onUpdateSettings({
@@ -134,6 +159,7 @@ export default function Settings({
       longBreakDuration: preset.longBreakDuration,
       cyclesBeforeLongBreak: preset.cyclesBeforeLongBreak,
     });
+    actionSuccess(`${preset.name} applied.`);
   };
 
   return (
@@ -191,7 +217,7 @@ export default function Settings({
 
             <div className="flex-column space-y-3 md:space-y-0 md:flex items-center md:justify-end mt-12x gap-3">
               <Button onClick={handleSave}>Save Settings</Button>
-              <Button onClick={onReset} variant="secondary">
+              <Button onClick={handleReset} variant="secondary">
                 Reset to Default
               </Button>
             </div>

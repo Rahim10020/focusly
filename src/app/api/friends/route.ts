@@ -73,14 +73,14 @@ async function postHandler(
 export const GET = compose(
   withErrorHandling(),
   withLogging(),
-  withRateLimit("generous"),
   withAuthRequired(),
+  withRateLimit("generous"),
 )(getHandler);
 
 export const POST = compose(
   withErrorHandling(),
   withLogging(),
   withValidation(CreateFriendRequestSchema),
-  withRateLimit("standard"),
   withAuthRequired(),
+  withRateLimit("standard"),
 )(postHandler);

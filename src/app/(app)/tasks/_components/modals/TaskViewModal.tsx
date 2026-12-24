@@ -19,6 +19,7 @@ import CategorySelector from "../forms/CategorySelector";
 import { TaskMetaInfo } from "../items/TaskMetaInfo";
 import SubTaskManager from "../items/SubTaskManager";
 import { DateTimeService } from "@/lib/domain/services/DateTimeService";
+import { applySubTaskChanges } from "@/lib/utils/subTaskChanges";
 import TaskViewFooter from "./details/TaskViewFooter";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import MobileTaskEditPage from "./MobileTaskEditPage";
@@ -33,7 +34,14 @@ interface TaskDetailsModalProps {
 }
 
 export default function TaskDetailsModal(props: TaskDetailsModalProps) {
-  const { task, onClose, onUpdate } = props;
+  const {
+    task,
+    onClose,
+    onUpdate,
+    onAddSubTask,
+    onToggleSubTask,
+    onDeleteSubTask,
+  } = props;
   const isMobile = useIsMobile();
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [title, setTitle] = useState(task.title || "");
@@ -41,10 +49,10 @@ export default function TaskDetailsModal(props: TaskDetailsModalProps) {
   const [priority, setPriority] = useState<Priority | undefined>(task.priority);
   const [selectedTags] = useState<string[]>(task.tags || []);
   const [dueDate, setDueDate] = useState(
-    task.dueDate ? new Date(task.dueDate).toISOString().split("T")[0] : "",
+    DateTimeService.toDateInput(task.dueDate),
   );
   const [startDate, setStartDate] = useState(
-    task.startDate ? new Date(task.startDate).toISOString().split("T")[0] : "",
+    DateTimeService.toDateInput(task.startDate),
   );
   const [startTime, setStartTime] = useState(task.startTime || "");
   const [endTime, setEndTime] = useState(task.endTime || "");
@@ -75,13 +83,13 @@ export default function TaskDetailsModal(props: TaskDetailsModalProps) {
     if (duration !== null) setEstimatedDuration(duration);
   };
 
-  const handleSave = () => {
+  const handleSave = (extra?: Partial<Task>) => {
     onUpdate({
       title: title.trim(),
       priority,
       tags: selectedTags.length > 0 ? selectedTags : undefined,
-      dueDate: dueDate ? new Date(dueDate).getTime() : undefined,
-      startDate: startDate ? new Date(startDate).getTime() : undefined,
+      dueDate: DateTimeService.parseDateInput(dueDate, "end"),
+      startDate: DateTimeService.parseDateInput(startDate),
       startTime: startTime || undefined,
       endTime: endTime || undefined,
       estimatedDuration: estimatedDuration
@@ -94,6 +102,7 @@ export default function TaskDetailsModal(props: TaskDetailsModalProps) {
       recurrenceInterval: isRecurring ? parseInt(recurrenceInterval) || 1 : undefined,
       recurrenceDaysOfWeek: isRecurring && recurrencePattern === 'custom' ? recurrenceDaysOfWeek : undefined,
       recurrenceEndDate: isRecurring && recurrenceEndDate ? recurrenceEndDate : undefined,
+      ...extra,
     });
   };
 
@@ -220,7 +229,13 @@ export default function TaskDetailsModal(props: TaskDetailsModalProps) {
               <div className="space-y-4 animate-slide-down">
                 <SubTaskManager
                   subTasks={task.subTasks || []}
-                  onSubTasksChange={() => {}}
+                  onSubTasksChange={(next) =>
+                    applySubTaskChanges(task.subTasks || [], next, {
+                      onAdd: onAddSubTask,
+                      onToggle: onToggleSubTask,
+                      onDelete: onDeleteSubTask,
+                    })
+                  }
                 />
               </div>
             )}
@@ -231,7 +246,7 @@ export default function TaskDetailsModal(props: TaskDetailsModalProps) {
           task={task}
           onClose={onClose}
           onSave={handleSave}
-          onUpdate={onUpdate}
+          isValid={!!title.trim()}
         />
       </div>
     </div>

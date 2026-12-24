@@ -18,6 +18,7 @@ import {
   startOfWeek,
   endOfWeek,
   differenceInDays,
+  format,
 } from "date-fns";
 
 /**
@@ -244,5 +245,34 @@ export class DateTimeService {
       console.error("Error calculating duration:", error);
       return null;
     }
+  }
+
+  /**
+   * Convert a "YYYY-MM-DD" form value to a timestamp in the user's local time.
+   * `new Date("YYYY-MM-DD")` would read it as UTC and shift the day.
+   */
+  static parseDateInput(
+    value: string | undefined | null,
+    boundary: "start" | "end" = "start",
+  ): number | undefined {
+    if (!value) return undefined;
+    const [year, month, day] = value.split("-").map(Number);
+    if (!year || !month || !day) return undefined;
+    const date = new Date(year, month - 1, day);
+    return (boundary === "end" ? endOfDay(date) : date).getTime();
+  }
+
+  /**
+   * Convert a timestamp to the "YYYY-MM-DD" value expected by date fields.
+   */
+  static toDateInput(timestamp: number | undefined | null): string {
+    return timestamp ? format(new Date(timestamp), "yyyy-MM-dd") : "";
+  }
+
+  /**
+   * A due date is a whole day: it is only past once that day is over.
+   */
+  static isDueDatePast(dueDate: number, now: number = Date.now()): boolean {
+    return endOfDay(new Date(dueDate)).getTime() < now;
   }
 }

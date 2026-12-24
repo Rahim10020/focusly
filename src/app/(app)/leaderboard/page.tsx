@@ -7,7 +7,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "@/hooks/useAuth";
 import { useRouter } from "next/navigation";
 import Card, { CardContent } from "@/components/ui/Card";
@@ -18,119 +18,111 @@ import { API_DYNAMIC_ROUTES } from "@/constants";
 import { MyLoader } from "@/components/shared/MyLoader";
 import { InfoIcon } from "@/components/shared/icons";
 import { CacheService } from "@/lib/domain/services/CacheService";
+import { DateTimeService } from "@/lib/domain/services/DateTimeService";
+import { readApiError } from "@/lib/utils/apiError";
 import { LeaderboardHeader } from "@/app/(app)/leaderboard/_components/LeaderboardHeader";
 import { LeaderboardPodium } from "@/app/(app)/leaderboard/_components/LeaderboardPodium";
 import { LeaderboardList } from "@/app/(app)/leaderboard/_components/LeaderboardList";
 import { LeaderboardPagination } from "@/app/(app)/leaderboard/_components/LeaderboardPagination";
 import { LEADERBOARD_DEFAULTS } from "@/constants";
 
+type LeaderboardTab = "tasks" | "time" | "streak";
+type LeaderboardTimeFilter = "all" | "month" | "week";
+
+const PODIUM_SIZE = 3;
+
+function getRankSummary(user: LeaderboardUser, tab: LeaderboardTab): string {
+  switch (tab) {
+    case "tasks":
+      return `${user.stats?.completed_tasks ?? 0} tasks completed`;
+    case "time":
+      return `${DateTimeService.formatDuration(user.stats?.total_focus_time ?? 0)} focused`;
+    case "streak":
+      return `${user.stats?.streak ?? 0} day streak`;
+  }
+}
+
 export default function LeaderboardPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
-  const [leaderboard, setLeaderboard] = useState<LeaderboardUser[]>([]);
-  const [pagination, setPagination] = useState<
-    LeaderboardResponse["pagination"] | null
-  >(null);
+  const [result, setResult] = useState<LeaderboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedTab, setSelectedTab] = useState<"tasks" | "time" | "streak">(
-    "tasks",
-  );
+  const [selectedTab, setSelectedTab] = useState<LeaderboardTab>("tasks");
   const [currentPage, setCurrentPage] = useState(1);
-  const [timeFilter, setTimeFilter] = useState<"all" | "month" | "week">("all");
+  const [timeFilter, setTimeFilter] = useState<LeaderboardTimeFilter>("all");
+  const latestRequestRef = useRef(0);
+  const userId = session?.user?.id;
 
-  const fetchLeaderboard = async (page: number = 1) => {
+  const fetchLeaderboard = useCallback(async () => {
+    // A slow answer must not replace the one of a newer filter
+    const request = ++latestRequestRef.current;
+    const isLatest = () => request === latestRequestRef.current;
+
     try {
       setLoading(true);
       setError(null);
-      const params = new URLSearchParams({
-        page: page.toString(),
-        limit: LEADERBOARD_DEFAULTS.PAGE_SIZE.toString(),
-      });
-      if (timeFilter !== "all") {
-        params.append("timeFilter", timeFilter);
-      }
-
-      const cacheKey = `leaderboard:${page}:${LEADERBOARD_DEFAULTS.PAGE_SIZE}:${timeFilter}`;
-      const cachedData = await CacheService.getWithTTL<LeaderboardResponse>(
+      const limit = LEADERBOARD_DEFAULTS.PAGE_SIZE;
+      const cacheKey = `leaderboard:${userId}:${selectedTab}:${timeFilter}:${currentPage}:${limit}`;
+      const cached = await CacheService.getWithTTL<LeaderboardResponse>(
         cacheKey,
         LEADERBOARD_DEFAULTS.CLIENT_CACHE_TTL_MS,
       );
-      if (cachedData) {
-        setLeaderboard(cachedData.data || []);
-        setPagination(cachedData.pagination || null);
-        setLoading(false);
+      if (cached) {
+        if (isLatest()) setResult(cached);
         return;
       }
 
       const response = await fetch(
-        API_DYNAMIC_ROUTES.LEADERBOARD_WITH_QUERY(params),
+        API_DYNAMIC_ROUTES.LEADERBOARD_WITH_QUERY(
+          new URLSearchParams({
+            page: String(currentPage),
+            limit: String(limit),
+            sortBy: selectedTab,
+            timeFilter,
+          }),
+        ),
       );
       if (!response.ok) {
-        throw new Error("Failed to fetch leaderboard");
+        throw new Error(
+          await readApiError(response, "Failed to fetch leaderboard"),
+        );
       }
-      const responseData = await response.json();
-      // Extract data and pagination from the API response
-      const data: LeaderboardResponse = responseData.data || responseData;
-      const normalized: LeaderboardResponse = {
-        data: Array.isArray(data) ? data : data?.data || [],
-        pagination: data?.pagination || responseData?.pagination || null,
-      };
-      setLeaderboard(normalized.data || []);
-      setPagination(normalized.pagination || null);
-      await CacheService.set(cacheKey, normalized);
+      const { data, pagination } =
+        (await response.json()) as LeaderboardResponse;
+      if (isLatest()) setResult({ data, pagination });
+      await CacheService.set(cacheKey, { data, pagination });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "An error occurred");
+      if (isLatest()) {
+        setError(err instanceof Error ? err.message : "An error occurred");
+      }
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  };
+  }, [userId, selectedTab, timeFilter, currentPage]);
 
   useEffect(() => {
     if (status === "loading") return;
 
-    if (!session) {
+    if (!userId) {
       router.push(ROUTES.SIGN_IN);
       return;
     }
 
-    fetchLeaderboard(currentPage);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, status, router, currentPage, timeFilter]);
+    fetchLeaderboard();
+  }, [userId, status, router, fetchLeaderboard]);
 
-  const getSortedLeaderboard = () => {
-    return [...leaderboard].sort((a, b) => {
-      const aStats = a.stats || {
-        completed_tasks: 0,
-        total_focus_time: 0,
-        streak: 0,
-      };
-      const bStats = b.stats || {
-        completed_tasks: 0,
-        total_focus_time: 0,
-        streak: 0,
-      };
-
-      switch (selectedTab) {
-        case "tasks":
-          return bStats.completed_tasks - aStats.completed_tasks;
-        case "time":
-          return bStats.total_focus_time - aStats.total_focus_time;
-        case "streak":
-          return bStats.streak - aStats.streak;
-        default:
-          return 0;
-      }
-    });
+  // Each ranking starts again from its first page
+  const changeTab = (tab: LeaderboardTab) => {
+    setSelectedTab(tab);
+    setCurrentPage(1);
+  };
+  const changeTimeFilter = (filter: LeaderboardTimeFilter) => {
+    setTimeFilter(filter);
+    setCurrentPage(1);
   };
 
-  const currentUserRank = leaderboard.findIndex(
-    (user) => user.id === session?.user?.id,
-  );
-  const currentPageRankOffset =
-    (currentPage - 1) * (pagination?.limit || LEADERBOARD_DEFAULTS.PAGE_SIZE);
-
-  if (status === "loading" || loading) {
+  if (status === "loading" || (loading && !result)) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <MyLoader label="Loading Leaderboard" />
@@ -146,13 +138,17 @@ export default function LeaderboardPage() {
             <InfoIcon size={32} className="text-error" />
           </div>
           <p className="text-error mb-4 text-lg">Error: {error}</p>
-          <Button onClick={() => fetchLeaderboard()}>Try Again</Button>
+          <Button onClick={fetchLeaderboard}>Try Again</Button>
         </CardContent>
       </Card>
     );
   }
 
-  const sortedLeaderboard = getSortedLeaderboard();
+  const users = result?.data.users ?? [];
+  const currentUser = result?.data.currentUser ?? null;
+  const pagination = result?.pagination ?? null;
+  const showPodium = currentPage === 1 && users.length >= PODIUM_SIZE;
+  const listedUsers = showPodium ? users.slice(PODIUM_SIZE) : users;
 
   return (
     <div>
@@ -164,7 +160,7 @@ export default function LeaderboardPage() {
           <div className="flex md:flex-col gap-2 md:gap-4 flex-wrap md:flex-nowrap">
             <Button
               variant={timeFilter === "all" ? "primary" : "outline"}
-              onClick={() => setTimeFilter("all")}
+              onClick={() => changeTimeFilter("all")}
               size="md"
               disabled={loading}
             >
@@ -172,7 +168,7 @@ export default function LeaderboardPage() {
             </Button>
             <Button
               variant={timeFilter === "month" ? "primary" : "outline"}
-              onClick={() => setTimeFilter("month")}
+              onClick={() => changeTimeFilter("month")}
               size="md"
               disabled={loading}
             >
@@ -180,7 +176,7 @@ export default function LeaderboardPage() {
             </Button>
             <Button
               variant={timeFilter === "week" ? "primary" : "outline"}
-              onClick={() => setTimeFilter("week")}
+              onClick={() => changeTimeFilter("week")}
               size="md"
               disabled={loading}
             >
@@ -192,14 +188,14 @@ export default function LeaderboardPage() {
         {/* Right Column: Main Content */}
         <div className="space-y-6">
           {/* Your Rank Card */}
-          {currentUserRank >= 0 && (
+          {!loading && currentUser && (
             <Card variant="default" className="relative overflow-hidden">
               <div className="pointer-events-none absolute inset-0 bg-linear-to-r from-primary/10 to-transparent opacity-50"></div>
               <CardContent className="relative py-6">
                 <div className="flex flex-col sm:flex-row items-center sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-4">
                     <div className="text-3xl sm:text-4xl font-bold text-primary">
-                      #{currentPageRankOffset + currentUserRank + 1}
+                      #{currentUser.rank}
                     </div>
                     <div>
                       <p className="text-sm text-muted-foreground mb-1">
@@ -215,9 +211,7 @@ export default function LeaderboardPage() {
                       Keep going!
                     </p>
                     <p className="text-base sm:text-lg font-semibold">
-                      {leaderboard[currentUserRank]?.stats?.completed_tasks ||
-                        0}{" "}
-                      tasks completed
+                      {getRankSummary(currentUser, selectedTab)}
                     </p>
                   </div>
                 </div>
@@ -228,7 +222,7 @@ export default function LeaderboardPage() {
           {/* Tabs */}
           <div className="flex gap-2 bg-muted p-1 rounded-2xl">
             <button
-              onClick={() => setSelectedTab("tasks")}
+              onClick={() => changeTab("tasks")}
               className={`flex-1 py-2 px-4 cursor-pointer rounded-2xl transition-all font-medium ${
                 selectedTab === "tasks"
                   ? "bg-primary text-white shadow-lg"
@@ -238,7 +232,7 @@ export default function LeaderboardPage() {
               Tasks
             </button>
             <button
-              onClick={() => setSelectedTab("time")}
+              onClick={() => changeTab("time")}
               className={`flex-1 py-2 px-4 cursor-pointer rounded-2xl transition-all font-medium ${
                 selectedTab === "time"
                   ? "bg-primary text-white shadow-lg"
@@ -248,7 +242,7 @@ export default function LeaderboardPage() {
               Focus Time
             </button>
             <button
-              onClick={() => setSelectedTab("streak")}
+              onClick={() => changeTab("streak")}
               className={`flex-1 py-2 px-4 cursor-pointer rounded-2xl transition-all font-medium ${
                 selectedTab === "streak"
                   ? "bg-primary text-white shadow-lg"
@@ -259,24 +253,27 @@ export default function LeaderboardPage() {
             </button>
           </div>
 
-          <LeaderboardPodium
-            leaderboard={currentPage === 1 ? sortedLeaderboard : []}
-            selectedTab={selectedTab}
-          />
-
-          <LeaderboardList
-            leaderboard={
-              currentPage === 1 ? sortedLeaderboard.slice(3) : sortedLeaderboard
-            }
-            selectedTab={selectedTab}
-            currentUserId={session?.user?.id}
-            rankOffset={
-              currentPage === 1
-                ? 3
-                : (currentPage - 1) *
-                  (pagination?.limit || LEADERBOARD_DEFAULTS.PAGE_SIZE)
-            }
-          />
+          {loading ? (
+            <div className="py-12 flex items-center justify-center">
+              <MyLoader label="Loading Leaderboard" />
+            </div>
+          ) : (
+            <>
+              {showPodium && (
+                <LeaderboardPodium
+                  leaderboard={users}
+                  selectedTab={selectedTab}
+                />
+              )}
+              {(listedUsers.length > 0 || !showPodium) && (
+                <LeaderboardList
+                  leaderboard={listedUsers}
+                  selectedTab={selectedTab}
+                  currentUserId={userId}
+                />
+              )}
+            </>
+          )}
 
           <LeaderboardPagination
             currentPage={currentPage}
@@ -286,7 +283,7 @@ export default function LeaderboardPage() {
           />
 
           {/* Pagination Info */}
-          {pagination && (
+          {pagination && pagination.total > 0 && (
             <div className="text-center text-sm text-muted-foreground">
               Showing {(currentPage - 1) * pagination.limit + 1} to{" "}
               {Math.min(currentPage * pagination.limit, pagination.total)} of{" "}

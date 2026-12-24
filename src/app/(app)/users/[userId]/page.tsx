@@ -109,12 +109,14 @@ export default function UserProfilePage() {
       const friends = (responseData.data || []) as Array<{
         sender_id: string;
         receiver_id: string;
-        status: "pending" | "accepted";
+        status: "pending" | "accepted" | "rejected";
       }>;
       const currentUserId = session?.user?.id;
 
       const relation = friends.find(
-        (f) => f.sender_id === userId || f.receiver_id === userId,
+        (f) =>
+          f.status !== "rejected" &&
+          (f.sender_id === userId || f.receiver_id === userId),
       );
 
       if (!relation) {
@@ -220,7 +222,7 @@ export default function UserProfilePage() {
           icon: ClockIcon,
           iconWrapClass: "bg-brand-primary/10 text-brand-primary",
           format: (v) =>
-            v !== null ? DateTimeService.formatTime(v) : "Hidden",
+            v !== null ? DateTimeService.formatDuration(v) : "Hidden",
         },
         {
           label: "Total Sessions",

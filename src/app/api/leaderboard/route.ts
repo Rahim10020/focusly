@@ -1,5 +1,5 @@
 /**
- * @fileoverview Refactored Leaderboard API route for fetching user rankings.
+ * @fileoverview Leaderboard API route for fetching user rankings.
  */
 
 import {
@@ -7,10 +7,12 @@ import {
   withRateLimit,
   withLogging,
   withErrorHandling,
+  withOptionalAuth,
   withQueryValidation,
 } from "@/lib/api/middleware";
+import type { AuthContext } from "@/lib/api/middleware/auth";
 import { LeaderboardQuerySchema } from "@/lib/api/schemas";
-import { successResponse } from "@/lib/api/utils/response";
+import { Errors, successResponse } from "@/lib/api/utils/response";
 import { getAdminSupabaseClient } from "@/lib/api/supabase";
 import {
   getPaginationOffset,
@@ -18,9 +20,12 @@ import {
 } from "@/lib/api/utils/pagination";
 import { LEADERBOARD_DEFAULTS } from "@/constants";
 import { Cache } from "@/lib/cache";
-import { logger } from "@/lib/logger";
+import type { Database } from "@/lib/supabase/database.types";
+import type { LeaderboardUser } from "@/types/leaderboard";
 
 type LeaderboardTimeFilter = "all" | "week" | "month";
+type LeaderboardRow =
+  Database["public"]["Functions"]["get_leaderboard"]["Returns"][number];
 
 /**
  * Get start date for time-based filtering
@@ -44,283 +49,86 @@ function getFilterStartDate(timeFilter: LeaderboardTimeFilter): string | null {
   return startOfMonth.toISOString();
 }
 
-/**
- * Calcule le streak à partir des sessions et tâches complétées pour une période donnée
- * Compte le nombre de jours consécutifs depuis le dernier jour de la période
- */
-function calculateStreakFromActivities(
-  sessions: any[],
-  tasks: any[],
-  filterStartDate: string | null,
-): number {
-  if (!filterStartDate) return 0; // Pas de calcul pour "All Time"
-
-  // Extraire les dates uniques où l'utilisateur a eu de l'activité
-  const activeDates = new Set<string>();
-
-  // Ajouter les dates des sessions complétées
-  sessions.forEach((session) => {
-    if (session.completed_at) {
-      const date = new Date(session.completed_at);
-      activeDates.add(date.toISOString().split("T")[0]); // YYYY-MM-DD
-    }
-  });
-
-  // Ajouter les dates des tâches complétées
-  tasks.forEach((task) => {
-    if (task.completed_at) {
-      const date = new Date(task.completed_at);
-      activeDates.add(date.toISOString().split("T")[0]); // YYYY-MM-DD
-    }
-  });
-
-  if (activeDates.size === 0) return 0;
-
-  // Trier les dates
-  const sortedDates = Array.from(activeDates).sort();
-
-  // Compter les jours consécutifs depuis aujourd'hui en remontant
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const todayStr = today.toISOString().split("T")[0];
-
-  let streak = 0;
-  let currentDate = new Date(today);
-
-  // Chercher à partir d'aujourd'hui et remonter
-  while (true) {
-    const dateStr = currentDate.toISOString().split("T")[0];
-    if (activeDates.has(dateStr)) {
-      streak++;
-      currentDate.setDate(currentDate.getDate() - 1);
-    } else {
-      break;
-    }
-  }
-
-  return streak;
+function toLeaderboardUser(row: LeaderboardRow): LeaderboardUser {
+  return {
+    id: row.id,
+    rank: row.rank,
+    username: row.username || "Anonymous",
+    avatar_url: row.avatar_url || null,
+    stats: {
+      total_sessions: row.total_sessions,
+      completed_tasks: row.completed_tasks,
+      total_tasks: row.total_tasks,
+      streak: row.streak,
+      total_focus_time: row.total_focus_time,
+      longest_streak: row.longest_streak,
+    },
+  };
 }
 
 /**
- * Fetch leaderboard with optimized query pattern
- * Combines stats, profiles, and sessions in single request when possible
+ * Fetch one page of the leaderboard, ranked by the database on the requested
+ * metric, along with the signed-in user's own rank.
  */
 async function getHandler(
   _request: any,
   _context: unknown,
   validatedData: unknown,
+  auth: AuthContext | undefined,
 ) {
-  const parsedData = LeaderboardQuerySchema.parse(validatedData);
-  const { page, limit, timeFilter } = parsedData;
+  const { page, limit, timeFilter, sortBy } =
+    LeaderboardQuerySchema.parse(validatedData);
 
   // Ensure pagination doesn't exceed limits
   if (page * limit > LEADERBOARD_DEFAULTS.MAX_OFFSET) {
-    throw new Error("Pagination offset too large");
+    return Errors.badRequest("Pagination offset too large");
   }
 
   const offset = getPaginationOffset({ page, limit });
-  const cacheKey = `leaderboard:${page}:${limit}:${timeFilter}`;
+  const userId = auth?.userId;
+  const cacheKey = `leaderboard:${sortBy}:${timeFilter}:${page}:${limit}:${userId ?? "guest"}`;
 
-  const result = await Cache.getOrSet(
+  const { data, pagination } = await Cache.getOrSet(
     cacheKey,
     async () => {
-      const supabase = getAdminSupabaseClient();
-      const filterStartDate = getFilterStartDate(
-        timeFilter as LeaderboardTimeFilter,
+      const { data: rows, error } = await getAdminSupabaseClient().rpc(
+        "get_leaderboard",
+        {
+          p_sort: sortBy,
+          p_since: getFilterStartDate(timeFilter as LeaderboardTimeFilter) ?? undefined,
+          p_limit: limit,
+          p_offset: offset,
+          p_user_id: userId,
+        },
       );
 
-      try {
-        if (timeFilter === "all") {
-          // Simple path: use precomputed stats
-          // Query 1: Get stats with count
-          const {
-            data: stats,
-            error: statsErr,
-            count,
-          } = await supabase
-            .from("stats")
-            .select(
-              `
-              user_id,
-              total_sessions,
-              completed_tasks,
-              total_tasks,
-              streak,
-              total_focus_time,
-              longest_streak
-            `,
-              { count: "exact" },
-            )
-            .order("total_focus_time", { ascending: false })
-            .range(offset, offset + limit - 1);
+      if (error) throw error;
 
-          if (statsErr || !stats) {
-            logger.error(
-              "Error fetching leaderboard stats",
-              statsErr as Error,
-              {
-                action: "leaderboardStats",
-              },
-            );
-            throw new Error("Failed to fetch leaderboard");
-          }
-
-          // Query 2: Get profiles for these stats
-          const userIds = stats.map((s) => (s as any).user_id);
-          const { data: profiles, error: profilesErr } = await supabase
-            .from("profiles")
-            .select("id, username, avatar_url")
-            .in("id", userIds);
-
-          if (profilesErr) {
-            logger.error(
-              "Error fetching leaderboard profiles",
-              profilesErr as Error,
-              {
-                action: "leaderboardProfiles",
-              },
-            );
-            throw new Error("Failed to fetch profiles");
-          }
-
-          // Create profile map for efficient lookup
-          const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
-
-          // Format response
-          const leaderboardData = (stats || []).map((stat) => {
-            const userIdStr = (stat as any).user_id;
-            const profile = profileMap.get(userIdStr);
-            return {
-              id: userIdStr,
-              username: profile?.username || "Anonymous",
-              avatar_url: profile?.avatar_url || null,
-              stats: {
-                total_sessions: (stat as any).total_sessions,
-                completed_tasks: (stat as any).completed_tasks,
-                total_tasks: (stat as any).total_tasks,
-                streak: (stat as any).streak,
-                total_focus_time: (stat as any).total_focus_time,
-                longest_streak: (stat as any).longest_streak,
-              },
-            };
-          });
-
-          return {
-            data: leaderboardData,
-            pagination: buildPaginationMeta({ page, limit }, count || 0),
-          };
-        } else {
-          // Filtered path: week/month
-          // Query 1: Get filtered sessions and tasks
-          const { data: userIds, error: userIdsErr } = await supabase
-            .from("stats")
-            .select("user_id")
-            .order("total_focus_time", { ascending: false })
-            .range(offset, offset + limit - 1);
-
-          if (userIdsErr || !userIds) {
-            throw new Error("Failed to fetch user list");
-          }
-
-          const ids = userIds.map((s) => (s as any).user_id);
-
-          // Query 2 + 3: Get filtered sessions, tasks, and profiles combined
-          const [
-            { data: filteredSessions, error: sessionsErr },
-            { data: tasks, error: tasksErr },
-            { data: profiles, error: profilesErr },
-          ] = await Promise.all([
-            supabase
-              .from("sessions")
-              .select("user_id, duration, type, completed, completed_at")
-              .in("user_id", ids)
-              .eq("completed", true)
-              .eq("type", "work")
-              .gte("completed_at", filterStartDate!),
-            supabase
-              .from("tasks")
-              .select("user_id, completed, completed_at")
-              .in("user_id", ids)
-              .gte("completed_at", filterStartDate!),
-            supabase
-              .from("profiles")
-              .select("id, username, avatar_url")
-              .in("id", ids),
-          ]);
-
-          if (sessionsErr || tasksErr || profilesErr) {
-            throw new Error("Failed to fetch filtered data");
-          }
-
-          // Calculate stats using domain service
-          const statsMap = new Map();
-          ids.forEach((id) => {
-            const userSessions = (filteredSessions || []).filter(
-              (s) => (s as any).user_id === id,
-            );
-            const userTasks = (tasks || []).filter(
-              (t) => (t as any).user_id === id && (t as any).completed,
-            );
-            const totalFocusTime = userSessions.reduce(
-              (sum, s) => sum + ((s as any).duration || 0),
-              0,
-            );
-
-            // Calculer le streak basé sur l'activité pendant la période filtrée
-            const streak = calculateStreakFromActivities(
-              userSessions,
-              userTasks,
-              filterStartDate,
-            );
-
-            statsMap.set(id, {
-              total_sessions: userSessions.length,
-              completed_tasks: userTasks.length,
-              total_focus_time: totalFocusTime,
-              streak,
-            });
-          });
-
-          // Format response
-          const profilesMap = new Map((profiles || []).map((p) => [p.id, p]));
-
-          const leaderboardData = ids.map((id) => {
-            const profile = profilesMap.get(id);
-            const stats = statsMap.get(id) || {};
-
-            return {
-              id,
-              username: profile?.username || "Anonymous",
-              avatar_url: profile?.avatar_url || null,
-              stats,
-            };
-          });
-
-          return {
-            data: leaderboardData,
-            pagination: buildPaginationMeta({ page, limit }, ids.length),
-          };
-        }
-      } catch (error) {
-        logger.error("Failed to fetch leaderboard", error as Error, {
-          timeFilter,
-          page,
-          limit,
-        });
-        throw error;
-      }
+      const users = (rows ?? []).map(toLeaderboardUser);
+      return {
+        data: {
+          // The user's own row comes along even when it is on another page
+          users: users.filter(
+            ({ rank }) => rank > offset && rank <= offset + limit,
+          ),
+          currentUser: users.find(({ id }) => id === userId) ?? null,
+        },
+        pagination: buildPaginationMeta(
+          { page, limit },
+          rows?.[0]?.total_users ?? 0,
+        ),
+      };
     },
-    {
-      ttl: 10 * 60 * 1000, // 10 minutes
-    },
+    { ttl: LEADERBOARD_DEFAULTS.SERVER_CACHE_TTL_MS },
   );
 
-  return successResponse(result.data, { pagination: result.pagination });
+  return successResponse(data, { pagination });
 }
 
 export const GET = compose(
   withErrorHandling(),
   withLogging(),
   withQueryValidation(LeaderboardQuerySchema),
+  withOptionalAuth(),
   withRateLimit("generous"),
 )(getHandler);

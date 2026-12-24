@@ -119,7 +119,7 @@ export default function ScheduleDuration({
   onEndTimeChange,
   onDurationChange,
 }: ScheduleDurationProps) {
-  const today = new Date().toISOString().split("T")[0];
+  const today = DateTimeService.toDateInput(Date.now());
 
   // Auto-calculate duration from times
   useEffect(() => {

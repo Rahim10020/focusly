@@ -46,7 +46,9 @@ export const getTaskScheduleTimestamp = (task: Task): number | null => {
  * @returns Array of the most imminent active tasks
  */
 export const getImminentTasks = (tasks: Task[], limit = 5): Task[] => {
-  const activeTasks = tasks.filter(task => !task.completed);
+  const activeTasks = tasks.filter(
+    task => !task.completed && task.status !== "cancelled",
+  );
 
   const scheduledTasks = activeTasks
     .map(task => ({ task, scheduledAt: getTaskScheduleTimestamp(task) }))

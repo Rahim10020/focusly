@@ -4,10 +4,12 @@
  */
 
 import Header from "@/components/layout/Header";
+import { TaskReminders } from "@/components/providers/TaskReminders";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-background">
+      <TaskReminders />
       <Header />
       <main className="max-w-6xl mx-auto px-6 py-8">{children}</main>
     </div>

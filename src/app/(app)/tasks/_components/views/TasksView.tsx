@@ -12,6 +12,7 @@ import { Task, Tag, TaskStatus } from "@/types";
 import { MyLoader } from "@/components/shared/MyLoader";
 import { ListUnorderedIcon, TableIcon } from "@/components/shared/icons";
 import Button from "@/components/ui/Button";
+import { DeleteConfirmationModal } from "@/components/shared/DeleteConfirmationModal";
 import { SearchMagnifyingGlassIcon } from "@/components/shared/icons";
 
 // Lazy load view components as they are heavy and conditional
@@ -26,7 +27,12 @@ const TaskBoardView = dynamic(() => import("../board/TaskBoardView"), {
 });
 
 /** Available sort types for task ordering */
-type SortType = "default" | "alphabetical" | "createdAt" | "priority";
+type SortType =
+  | "default"
+  | "alphabetical"
+  | "createdAt"
+  | "priority"
+  | "manual";
 
 /**
  * Props for the TasksView component.
@@ -45,7 +51,11 @@ interface TasksViewProps {
   onAddSubTask: (taskId: string, title: string) => void;
   onToggleSubTask: (taskId: string, subTaskId: string) => void;
   onDeleteSubTask: (taskId: string, subTaskId: string) => void;
-  onReorder: (sourceId: string, targetId: string) => void;
+  onReorder: (
+    sourceId: string,
+    targetId: string,
+    displayedIds?: string[],
+  ) => void;
   onEditTask: (task: Task) => void;
   /** Whether to show sorting options UI */
   showSortOptions?: boolean;
@@ -60,7 +70,9 @@ export default function TasksView(props: TasksViewProps) {
     if (typeof window === "undefined") return "default";
     const savedSort = localStorage.getItem("taskSortType") as SortType;
     return savedSort &&
-      ["default", "alphabetical", "createdAt", "priority"].includes(savedSort)
+      ["default", "alphabetical", "createdAt", "priority", "manual"].includes(
+        savedSort,
+      )
       ? savedSort
       : "default";
   });
@@ -68,6 +80,7 @@ export default function TasksView(props: TasksViewProps) {
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(
     new Set(),
   );
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const showSortOptions = props.showSortOptions ?? true;
 
   const filteredTasks = useMemo(() => {
@@ -104,11 +117,19 @@ export default function TasksView(props: TasksViewProps) {
           const bPriority = priorityOrder[b.priority || "low"];
           return bPriority - aPriority; // High priority first
 
+        case "manual":
+          return (a.order || 0) - (b.order || 0);
+
         case "default":
         default:
           // Sort by dueDate first (null dates go to end), then by priority
-          const aDate = a.dueDate || Infinity;
-          const bDate = b.dueDate || Infinity;
+          // The day matters, not the time stored with it
+          const aDate = a.dueDate
+            ? new Date(a.dueDate).setHours(0, 0, 0, 0)
+            : Infinity;
+          const bDate = b.dueDate
+            ? new Date(b.dueDate).setHours(0, 0, 0, 0)
+            : Infinity;
 
           if (aDate !== bDate) {
             return aDate - bDate;
@@ -161,8 +182,19 @@ export default function TasksView(props: TasksViewProps) {
 
   const handleBulkDelete = async () => {
     const selectedArray = Array.from(selectedTaskIds);
+    setShowBulkDeleteConfirm(false);
     await Promise.all(selectedArray.map((id) => props.onDelete(id)));
     clearSelection();
+  };
+
+  // Every other sort would put the dragged task back where it was
+  const handleReorder = (sourceId: string, targetId: string) => {
+    props.onReorder(
+      sourceId,
+      targetId,
+      sortedAndFilteredTasks.map((task) => task.id),
+    );
+    setSortType("manual");
   };
 
   // Save sort preference to localStorage
@@ -183,6 +215,7 @@ export default function TasksView(props: TasksViewProps) {
     { value: "alphabetical" as SortType, label: "Alphabetical", icon: "" },
     { value: "createdAt" as SortType, label: "Date Added", icon: "" },
     { value: "priority" as SortType, label: "Priority", icon: "" },
+    { value: "manual" as SortType, label: "Manual", icon: "" },
   ];
 
   return (
@@ -240,7 +273,7 @@ export default function TasksView(props: TasksViewProps) {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={handleBulkDelete}
+                  onClick={() => setShowBulkDeleteConfirm(true)}
                   className="text-xs text-error hover:text-error"
                 >
                   Delete
@@ -310,6 +343,7 @@ export default function TasksView(props: TasksViewProps) {
           {view === "list" ? (
             <TaskList
               {...props}
+              onReorder={handleReorder}
               tasks={sortedAndFilteredTasks}
               sortType={sortType}
               sortTasks={sortTasks}
@@ -340,6 +374,14 @@ export default function TasksView(props: TasksViewProps) {
           )}
         </>
       )}
+
+      <DeleteConfirmationModal
+        isOpen={showBulkDeleteConfirm}
+        onClose={() => setShowBulkDeleteConfirm(false)}
+        onConfirm={handleBulkDelete}
+        title="Delete Tasks"
+        description={`Are you sure you want to delete ${selectedTaskIds.size} selected task${selectedTaskIds.size > 1 ? "s" : ""}? This action cannot be undone.`}
+      />
     </div>
   );
 }

@@ -7,8 +7,8 @@
 
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "@/hooks/useAuth";
 import Card, { CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import TasksView from "@/app/(app)/tasks/_components/views/TasksView";
@@ -26,9 +26,27 @@ import { MyLoader } from "@/components/shared/MyLoader";
 import { AddPlusIcon } from "@/components/shared/icons";
 
 export default function TasksPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-background flex items-center justify-center">
+          <MyLoader label="Loading" />
+        </div>
+      }
+    >
+      <TasksPageContent />
+    </Suspense>
+  );
+}
+
+function TasksPageContent() {
+  // ?added=ID highlights a task made on another page, ?edit=ID opens it
+  const searchParams = useSearchParams();
+  const addedTaskId = searchParams.get("added");
+  const editTaskId = searchParams.get("edit");
   const router = useRouter();
   const { status } = useSession();
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(editTaskId);
 
   const {
     tasks,
@@ -48,51 +66,11 @@ export default function TasksPage() {
   } = useTasks();
 
   const { tags } = useTags();
-  const { updateTaskStats, getTodayFocusTime, stats } = useStats();
-  const { newlyUnlocked, clearNewlyUnlocked, checkAchievements } =
-    useAchievements();
-
-  // Mise à jour des stats de tâches
-  useEffect(() => {
-    const completedTasks = tasks.filter((task) => task.completed).length;
-    updateTaskStats(tasks.length, completedTasks);
-  }, [tasks, updateTaskStats]);
-
-  // Vérification des achievements avec useRef pour éviter les appels répétés
-  const prevStatsRef = useRef({
-    totalSessions: 0,
-    completedTasks: 0,
-    streak: 0,
-    todayFocusMinutes: 0,
+  const { sessions } = useStats();
+  const { announcedAchievement, dismissAnnouncement } = useAchievements({
+    sessions,
+    tasks,
   });
-
-  useEffect(() => {
-    const todayFocusMinutes = Math.floor(getTodayFocusTime() / 60);
-    const currentStats = {
-      totalSessions: stats.totalSessions,
-      completedTasks: stats.completedTasks,
-      streak: stats.streak,
-      todayFocusMinutes,
-    };
-
-    // Ne vérifie que si les stats ont réellement changé
-    const hasChanged =
-      prevStatsRef.current.totalSessions !== currentStats.totalSessions ||
-      prevStatsRef.current.completedTasks !== currentStats.completedTasks ||
-      prevStatsRef.current.streak !== currentStats.streak ||
-      prevStatsRef.current.todayFocusMinutes !== currentStats.todayFocusMinutes;
-
-    if (hasChanged) {
-      checkAchievements(currentStats);
-      prevStatsRef.current = currentStats;
-    }
-  }, [
-    stats.totalSessions,
-    stats.completedTasks,
-    stats.streak,
-    getTodayFocusTime,
-    checkAchievements,
-  ]);
 
   // Task handlers
   const handleQuickAddTask = (title: string) => {
@@ -104,7 +82,16 @@ export default function TasksPage() {
   };
 
   const handleEditTask = (task: Task) => {
-    setEditingTask(task);
+    setEditingTaskId(task.id);
+  };
+
+  // Always read from the list, so that ticked subtasks show up in the modal
+  const editingTask = tasks.find((task) => task.id === editingTaskId);
+
+  const closeEditModal = () => {
+    setEditingTaskId(null);
+    // Otherwise the modal would open again on reload
+    if (editTaskId) router.replace(ROUTES.TASKS);
   };
 
   useEffect(() => {
@@ -160,7 +147,7 @@ export default function TasksPage() {
               tags={tags}
               loading={loading}
               error={error}
-              lastAddedTaskId={lastAddedTaskId}
+              lastAddedTaskId={lastAddedTaskId ?? addedTaskId}
               onToggle={toggleTask}
               onDelete={deleteTask}
               onSelectTask={setActiveTask}
@@ -180,7 +167,7 @@ export default function TasksPage() {
         <TaskViewModal
           key={editingTask.id}
           task={editingTask}
-          onClose={() => setEditingTask(null)}
+          onClose={closeEditModal}
           onUpdate={(updates) => updateTask(editingTask.id, updates)}
           onAddSubTask={(title) => addSubTask(editingTask.id, title)}
           onToggleSubTask={(subTaskId) =>
@@ -193,17 +180,13 @@ export default function TasksPage() {
       )}
 
       {/* Achievement Notifications */}
-      {newlyUnlocked.map((achievement, index) => (
+      {announcedAchievement && (
         <AchievementNotification
-          key={`${achievement.id}-${index}`}
-          achievement={achievement}
-          onClose={() => {
-            if (index === newlyUnlocked.length - 1) {
-              clearNewlyUnlocked();
-            }
-          }}
+          key={announcedAchievement.id}
+          achievement={announcedAchievement}
+          onClose={dismissAnnouncement}
         />
-      ))}
+      )}
     </div>
   );
 }

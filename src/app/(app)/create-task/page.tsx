@@ -14,7 +14,7 @@ import TaskEditModal, {
   TaskFormData,
 } from "@/app/(app)/tasks/_components/modals/TaskEditModal";
 import { useTasks } from "@/hooks/useTasks";
-import { ROUTES } from "@/constants";
+import { DYNAMIC_ROUTES, ROUTES } from "@/constants";
 import { MyLoader } from "@/components/shared/MyLoader";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import MobileTaskFormPage from "./_components/MobileTaskFormPage";
@@ -33,28 +33,29 @@ export default function CreateTaskPage() {
   }, [status, router]);
 
   const handleSave = async (taskData: TaskFormData) => {
-    try {
-      await addTask({
-        title: taskData.title,
-        priority: taskData.priority,
-        tags: taskData.tags,
-        dueDate: taskData.dueDate,
-        notes: taskData.notes,
-        subDomain: taskData.subDomain,
-        subTasks: taskData.subTasks,
-        scheduling: {
-          startDate: taskData.startDate,
-          startTime: taskData.startTime,
-          endTime: taskData.endTime,
-          estimatedDuration: taskData.estimatedDuration,
-        },
-      });
+    const taskId = await addTask({
+      title: taskData.title,
+      priority: taskData.priority,
+      tags: taskData.tags,
+      dueDate: taskData.dueDate,
+      notes: taskData.notes,
+      subDomain: taskData.subDomain,
+      subTasks: taskData.subTasks,
+      scheduling: {
+        startDate: taskData.startDate,
+        startTime: taskData.startTime,
+        endTime: taskData.endTime,
+        estimatedDuration: taskData.estimatedDuration,
+      },
+      isRecurring: taskData.isRecurring,
+      recurrencePattern: taskData.recurrencePattern,
+      recurrenceInterval: taskData.recurrenceInterval,
+      recurrenceDaysOfWeek: taskData.recurrenceDaysOfWeek,
+      recurrenceEndDate: taskData.recurrenceEndDate,
+    });
 
-      router.push(ROUTES.TASKS);
-    } catch (error) {
-      console.error("Failed to create task:", error);
-      // You might want to show an error toast here
-    }
+    // On failure the error is shown and the form keeps what was typed
+    if (taskId) router.push(DYNAMIC_ROUTES.TASKS_ADDED(taskId));
   };
 
   const handleClose = () => {

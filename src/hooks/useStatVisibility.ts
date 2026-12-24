@@ -7,6 +7,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { getSupabaseClientOrNull } from "@/lib/supabase/client";
 import { useSession } from "@/hooks/useAuth";
+import { useAppToast } from "@/hooks/useAppToast";
 
 /**
  * Represents a single stat visibility setting.
@@ -51,6 +52,7 @@ const STAT_FIELDS = [
  */
 export function useStatVisibility() {
   const { data: session } = useSession();
+  const { actionError } = useAppToast();
   const [visibilitySettings, setVisibilitySettings] = useState<
     StatVisibility[]
   >([]);
@@ -95,30 +97,45 @@ export function useStatVisibility() {
     }
   }, [session?.user?.id, fetchVisibilitySettings]);
 
+  const setVisible = (statField: string, visible: boolean) =>
+    setVisibilitySettings((prev) =>
+      prev.map((setting) =>
+        setting.stat_field === statField
+          ? { ...setting, visible_to_friends: visible }
+          : setting,
+      ),
+    );
+
   const updateVisibility = async (statField: string, visible: boolean) => {
+    const userId = session?.user?.id;
+    const supabase = getSupabaseClientOrNull();
+    if (!userId || !supabase) return;
+
+    setVisible(statField, visible);
     try {
-      const userId = session?.user?.id;
-      if (!userId) return;
-      const supabase = getSupabaseClientOrNull();
-      if (!supabase) return;
+      const { data: updated, error: updateError } = await supabase
+        .from("stat_visibility")
+        .update({ visible_to_friends: visible })
+        .eq("user_id", userId)
+        .eq("stat_field", statField)
+        .select("id");
+      if (updateError) throw updateError;
 
-      const { error } = await supabase.from("stat_visibility").upsert({
-        user_id: userId,
-        stat_field: statField,
-        visible_to_friends: visible,
-      });
-
-      if (error) throw error;
-
-      setVisibilitySettings((prev) =>
-        prev.map((setting) =>
-          setting.stat_field === statField
-            ? { ...setting, visible_to_friends: visible }
-            : setting,
-        ),
-      );
+      // First time this stat is changed: there is no row to update yet
+      if (updated.length === 0) {
+        const { error: insertError } = await supabase
+          .from("stat_visibility")
+          .insert({
+            user_id: userId,
+            stat_field: statField,
+            visible_to_friends: visible,
+          });
+        if (insertError) throw insertError;
+      }
     } catch (error) {
       console.error("Error updating stat visibility:", error);
+      setVisible(statField, !visible);
+      actionError("Your choice was not saved. Please try again.");
     }
   };
 

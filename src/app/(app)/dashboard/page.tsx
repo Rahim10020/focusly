@@ -66,7 +66,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const { data: session, status } = useSession();
   const { tasks } = useTasks();
-  const { sessions, stats } = useStats();
+  const { sessions, stats } = useStats(tasks);
   const [timeRange, setTimeRange] = useState<7 | 30>(7);
   const [showExportModal, setShowExportModal] = useState(false);
   const chartRef = useRef<HTMLDivElement>(null);
@@ -77,15 +77,21 @@ export default function DashboardPage() {
     }
   }, [status, router]);
 
+  // Breaks and unfinished sessions say nothing about productivity
+  const focusSessions = useMemo(
+    () =>
+      sessions
+        .filter((session) => session.completed && session.type === "work")
+        .map((session) => ({
+          started_at: new Date(session.startedAt).toISOString(),
+          duration: session.duration,
+        })),
+    [sessions],
+  );
+
   // Generate dynamic insights
   const dynamicInsights = useMemo(() => {
-    if (!stats || !sessions || !tasks) return [];
-    // Transform sessions to match the expected Session interface
-    const transformedSessions = sessions.map((session) => ({
-      started_at: new Date(session.startedAt).toISOString(),
-      duration: session.duration,
-    }));
-    // Transform tasks to match the expected Task interface
+        // Transform tasks to match the expected Task interface
     const transformedTasks = tasks.map((task) => ({
       id: task.id,
       status: task.status || "todo",
@@ -96,21 +102,13 @@ export default function DashboardPage() {
     }));
     return generateDynamicInsights(
       stats,
-      transformedSessions,
+      focusSessions,
       transformedTasks,
     );
-  }, [stats, sessions, tasks]);
+  }, [stats, focusSessions, tasks]);
 
   // Handle custom PDF export
   const handleCustomPDFExport = async (options: ExportOptions) => {
-    if (!stats || !tasks || !sessions) return;
-
-    // Transform sessions to match the expected Session interface
-    const transformedSessions = sessions.map((session) => ({
-      started_at: new Date(session.startedAt).toISOString(),
-      duration: session.duration,
-    }));
-
     // Transform tasks to match the expected Task interface
     const transformedTasks = tasks.map((task) => ({
       id: task.id,
@@ -125,7 +123,7 @@ export default function DashboardPage() {
     await exportCustomAnalyticsToPDF(
       stats,
       transformedTasks,
-      transformedSessions,
+      focusSessions,
       session?.user?.name || "User",
       options,
       dynamicInsights,
@@ -277,10 +275,7 @@ export default function DashboardPage() {
       {/* Productivity Heatmap */}
       <div className="mb-20">
         <ProductivityHeatmap
-          sessions={sessions.map((session) => ({
-            started_at: new Date(session.startedAt).toISOString(),
-            duration: session.duration,
-          }))}
+          sessions={focusSessions}
         />
       </div>
 

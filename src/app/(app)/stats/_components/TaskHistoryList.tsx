@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Task } from "@/types";
-import { useTasks } from "@/hooks/useTasks";
+import { TaskService } from "@/lib/domain/services/TaskService";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { enUS } from "date-fns/locale";
@@ -21,13 +21,17 @@ import {
 interface TaskHistoryListProps {
   tasks: Task[];
   type?: "completed" | "failed" | "all" | "in-progress" | "upcoming";
+  /** Come from the page, so that its own list reflects the change */
+  updateTask: (taskId: string, updates: Partial<Task>) => Promise<void>;
+  deleteTask: (taskId: string) => Promise<void>;
 }
 
 export function TaskHistoryList({
   tasks,
   type: _type = "all",
+  updateTask,
+  deleteTask,
 }: TaskHistoryListProps) {
-  const { updateTask, deleteTask } = useTasks();
   const router = useRouter();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
@@ -48,7 +52,7 @@ export function TaskHistoryList({
         </span>
       );
     }
-    if (task.dueDate && task.dueDate < Date.now()) {
+    if (TaskService.isOverdue(task)) {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs bg-warning/10 text-warning border border-warning/20">
           ⏰ Overdue
@@ -188,6 +192,7 @@ export function TaskHistoryList({
       {selectedTask && (
         <FailTaskModal
           task={selectedTask}
+          initialAction="postpone"
           isOpen={showFailModal}
           onClose={() => {
             setShowFailModal(false);

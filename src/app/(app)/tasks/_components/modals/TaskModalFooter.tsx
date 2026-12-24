@@ -7,6 +7,7 @@ import Button from "@/components/ui/Button";
 interface TaskModalFooterProps {
   isEditing: boolean;
   isValid: boolean;
+  isSaving?: boolean;
   onClose: () => void;
   onSubmit: () => void;
 }
@@ -14,6 +15,7 @@ interface TaskModalFooterProps {
 export default function TaskModalFooter({
   isEditing,
   isValid,
+  isSaving = false,
   onClose,
   onSubmit,
 }: TaskModalFooterProps) {
@@ -22,7 +24,7 @@ export default function TaskModalFooter({
       <Button variant="ghost" onClick={onClose}>
         Cancel
       </Button>
-      <Button variant="primary" onClick={onSubmit} disabled={!isValid}>
+      <Button variant="primary" onClick={onSubmit} disabled={!isValid} loading={isSaving}>
         {isEditing ? "Save Changes" : "Create Task"}
       </Button>
     </div>

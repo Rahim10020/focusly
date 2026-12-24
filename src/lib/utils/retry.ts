@@ -41,6 +41,37 @@ export interface RetryOptions {
   onRetry?: (attempt: number, error: Error, delay: number) => void;
 }
 
+const UNIQUE_VIOLATION = "23505";
+
+interface SupabaseError {
+  code?: string;
+  message?: string;
+}
+
+/**
+ * Reads the error of a Supabase `{ data, error }` response, if any.
+ */
+function getSupabaseError(result: unknown): SupabaseError | null {
+  if (!result || typeof result !== "object" || !("error" in result)) return null;
+  const { error } = result as { error: unknown };
+  return error && typeof error === "object" ? (error as SupabaseError) : null;
+}
+
+/**
+ * Network failures (status 0), rate limits and server errors go away by
+ * themselves. Anything else (RLS, constraint, unknown column) does not.
+ */
+function isTemporarySupabaseError(
+  result: unknown,
+  error: SupabaseError,
+): boolean {
+  const { status } = result as { status?: number };
+  if (status !== undefined) {
+    return status === 0 || status === 429 || status >= 500;
+  }
+  return /failed to fetch|network|load failed/i.test(error.message || "");
+}
+
 /**
  * Checks if an error should not be retried
  *
@@ -144,7 +175,25 @@ export async function retryWithBackoff<T>(
   while (attempt <= maxRetries) {
     try {
       // Execute the function
-      return await fn();
+      const result = await fn();
+      const responseError = getSupabaseError(result);
+
+      // The first attempt reached the database but its answer was lost
+      if (responseError?.code === UNIQUE_VIOLATION && attempt > 0) {
+        return { ...result, error: null };
+      }
+
+      // Supabase returns its errors instead of throwing them: retry the
+      // temporary ones, and hand every other one back to the caller.
+      if (
+        responseError &&
+        isTemporarySupabaseError(result, responseError) &&
+        attempt < maxRetries
+      ) {
+        throw new Error(responseError.message || "Temporary error");
+      }
+
+      return result;
     } catch (error) {
       lastError = error as Error;
       attempt++;

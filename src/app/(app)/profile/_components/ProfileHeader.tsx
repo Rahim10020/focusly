@@ -18,6 +18,8 @@ interface ProfileHeaderProps {
   email: string;
   imagePreview: string | null;
   isLoading: boolean;
+  onNameChange: (name: string) => void;
+  onEmailChange: (email: string) => void;
   onImageChange: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
   onSave: () => Promise<void>;
   onCancel: () => void;
@@ -30,6 +32,8 @@ export function ProfileHeader({
   email,
   imagePreview,
   isLoading,
+  onNameChange,
+  onEmailChange,
   onImageChange,
   onSave,
   onCancel,
@@ -75,14 +79,14 @@ export function ProfileHeader({
                 <div className="space-y-3 max-w-md mx-auto md:mx-0">
                   <Input
                     value={name}
-                    onChange={() => {}}
+                    onChange={(e) => onNameChange(e.target.value)}
                     placeholder="Name"
                     className="text-lg font-semibold"
                   />
                   <Input
                     type="email"
                     value={email}
-                    onChange={() => {}}
+                    onChange={(e) => onEmailChange(e.target.value)}
                     placeholder="Email"
                   />
                 </div>

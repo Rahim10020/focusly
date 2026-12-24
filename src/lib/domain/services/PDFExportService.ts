@@ -1,6 +1,14 @@
 import jsPDF from "jspdf";
-import "jspdf-autotable";
+import autoTable from "jspdf-autotable";
 import html2canvas from "html2canvas";
+import {
+  endOfMonth,
+  startOfDay,
+  startOfMonth,
+  startOfYear,
+  subDays,
+  subMonths,
+} from "date-fns";
 import { DateTimeService } from "@/lib/domain/services/DateTimeService";
 import { ExportOptions } from "@/app/(app)/dashboard/_components/ExportPDFModal";
 import { Insight } from "./InsightService";
@@ -33,6 +41,32 @@ interface JsPdfWithAutoTable extends jsPDF {
   };
 }
 
+/**
+ * First and last moment of the period chosen in the export window.
+ */
+const getPeriod = (range: string, now: Date): { from: number; to: number } => {
+  const to = now.getTime();
+  switch (range) {
+    case "7days":
+      return { from: startOfDay(subDays(now, 6)).getTime(), to };
+    case "30days":
+      return { from: startOfDay(subDays(now, 29)).getTime(), to };
+    case "thisMonth":
+      return { from: startOfMonth(now).getTime(), to };
+    case "lastMonth": {
+      const lastMonth = subMonths(now, 1);
+      return {
+        from: startOfMonth(lastMonth).getTime(),
+        to: endOfMonth(lastMonth).getTime(),
+      };
+    }
+    case "thisYear":
+      return { from: startOfYear(now).getTime(), to };
+    default:
+      return { from: 0, to };
+  }
+};
+
 const formatDateRange = (range: string): string => {
   const now = new Date();
   switch (range) {
@@ -61,6 +95,17 @@ export const exportCustomAnalyticsToPDF = async (
   insights: Insight[],
   chartElement?: HTMLElement | null,
 ): Promise<void> => {
+  const { from, to } = getPeriod(options.timeRange, new Date());
+  const isInPeriod = (date?: string) => {
+    if (!date) return false;
+    const time = new Date(date).getTime();
+    return time >= from && time <= to;
+  };
+  const periodSessions = sessions.filter((s) => isInPeriod(s.started_at));
+  const completedTasks = tasks
+    .filter((t) => t.status === "done" && isInPeriod(t.completed_at))
+    .sort((a, b) => b.completed_at!.localeCompare(a.completed_at!));
+
   const doc = new jsPDF();
   let yPosition = 20;
 
@@ -87,14 +132,19 @@ export const exportCustomAnalyticsToPDF = async (
 
     const statsData = [
       ["Metric", "Value"],
-      ["Total Sessions", stats.totalSessions.toString()],
-      ["Completed Tasks", `${stats.completedTasks}/${stats.totalTasks}`],
-      ["Total Focus Time", DateTimeService.formatTime(stats.totalFocusTime)],
+      ["Total Sessions", periodSessions.length.toString()],
+      ["Completed Tasks", completedTasks.length.toString()],
+      [
+        "Total Focus Time",
+        DateTimeService.formatDuration(
+          periodSessions.reduce((sum, s) => sum + s.duration, 0),
+        ),
+      ],
       ["Current Streak", `${stats.streak} days`],
       ["Longest Streak", `${stats.longestStreak || 0} days`],
     ];
 
-    (doc as any).autoTable({
+    autoTable(doc, {
       startY: yPosition,
       head: [statsData[0]],
       body: statsData.slice(1),
@@ -180,8 +230,7 @@ export const exportCustomAnalyticsToPDF = async (
     doc.text("Recent Tasks", 20, yPosition);
     yPosition += 10;
 
-    const recentTasks = tasks
-      .filter((t) => t.status === "completed")
+    const recentTasks = completedTasks
       .slice(0, 20)
       .map((t) => [
         t.title.substring(0, 40),
@@ -189,7 +238,7 @@ export const exportCustomAnalyticsToPDF = async (
       ]);
 
     if (recentTasks.length > 0) {
-      (doc as any).autoTable({
+      autoTable(doc, {
         startY: yPosition,
         head: [["Task", "Date"]],
         body: recentTasks,

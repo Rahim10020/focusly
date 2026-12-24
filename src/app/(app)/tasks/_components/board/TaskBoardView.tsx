@@ -6,7 +6,7 @@ import { TaskBoardCard } from "./TaskBoardCard";
 import { CircleIcon } from "@/components/shared/icons";
 
 /** Available sort types for task ordering */
-type SortType = "default" | "alphabetical" | "createdAt" | "priority";
+type SortType = "default" | "manual" | "alphabetical" | "createdAt" | "priority";
 
 /**
  * Props for the TaskBoardView component.
