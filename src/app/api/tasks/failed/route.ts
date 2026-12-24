@@ -83,6 +83,6 @@ async function getHandler(
 export const GET = compose(
   withErrorHandling(),
   withLogging(),
-  withRateLimit("standard"),
   withAuthRequired(),
+  withRateLimit("standard"),
 )(getHandler);

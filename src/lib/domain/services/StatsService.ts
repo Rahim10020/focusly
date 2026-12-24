@@ -10,7 +10,7 @@
 
 import { PomodoroSession, Stats, Task } from "@/types";
 import { DateTimeService } from "./DateTimeService";
-import { TIME_SECONDS } from "@/constants";
+import { TIME_MS, TIME_SECONDS } from "@/constants";
 import { addDays } from "date-fns";
 
 /**
@@ -20,6 +20,22 @@ export interface StreakData {
   current: number;
   longest: number;
   lastActiveDate: Date | null;
+}
+
+/**
+ * What challenges are measured on
+ */
+export interface AchievementStats {
+  totalSessions: number;
+  completedTasks: number;
+  streak: number;
+  todayFocusMinutes: number;
+  todayCompletedTasks: number;
+  monthSessions: number;
+  /** Focus sessions finished before 9 AM */
+  earlySessions: number;
+  /** Focus sessions finished after 10 PM */
+  lateSessions: number;
 }
 
 /**
@@ -70,7 +86,11 @@ export class StatsService {
     // upcoming: tasks with a dueDate in the future and not completed/failed
     const upcoming = tasks.filter(
       (t) =>
-        !!t.dueDate && t.dueDate > now.getTime() && !t.completed && !t.failedAt,
+        !!t.dueDate &&
+        !DateTimeService.isDueDatePast(t.dueDate, now.getTime()) &&
+        !t.completed &&
+        !t.failedAt &&
+        t.status !== "cancelled",
     );
 
     return {
@@ -86,7 +106,7 @@ export class StatsService {
           (t.status === "todo" || t.status === "in-progress") &&
           !t.completed &&
           t.dueDate &&
-          t.dueDate < now.getTime(),
+          DateTimeService.isDueDatePast(t.dueDate, now.getTime()),
       ),
       postponed: tasks.filter((t) => t.status === "postponed"),
       cancelled: tasks.filter((t) => t.status === "cancelled"),
@@ -194,9 +214,10 @@ export class StatsService {
     while (dayIndex < sortedDays.length && sortedDays[dayIndex] === checkDate) {
       currentStreak++;
       dayIndex++;
-      checkDate = DateTimeService.formatDateInUserTimezone(
-        addDays(new Date(checkDate), -1),
-      );
+      // Plain calendar day before, whatever the time zone
+      checkDate = new Date(Date.parse(checkDate) - TIME_MS.DAY)
+        .toISOString()
+        .slice(0, 10);
     }
 
     return {
@@ -259,28 +280,64 @@ export class StatsService {
   }
 
   /**
-   * Refresh stats object with new calculations
+   * Build the user's stats from their sessions and task counts.
+   * Only finished focus sessions count: breaks and skipped sessions do not.
    */
-  static refreshStats(
-    stats: Stats,
+  static calculateStats(
     sessions: PomodoroSession[],
     totalTasks: number,
     completedTasks: number,
   ): Stats {
-    const streak = this.calculateStreak(sessions);
-    const todayFocusTime = this.getTodayFocusTime(sessions);
-    const todaySessionCount = this.getTodaySessionCount(sessions);
+    const focusSessions = sessions.filter(
+      (s) => s.completed && s.type === "work",
+    );
+    const streak = this.calculateStreak(focusSessions);
 
     return {
-      ...stats,
-      totalFocusTime: sessions
-        .filter((s) => s.completed && s.type === "work")
-        .reduce((total, s) => total + s.duration, 0),
-      totalSessions: sessions.filter((s) => s.completed).length,
+      totalFocusTime: focusSessions.reduce((sum, s) => sum + s.duration, 0),
+      totalSessions: focusSessions.length,
       totalTasks,
       completedTasks,
       streak: streak.current,
       longestStreak: streak.longest,
+    };
+  }
+
+  /**
+   * Build the figures used by the challenges
+   */
+  static getAchievementStats(
+    sessions: PomodoroSession[],
+    tasks: Task[],
+  ): AchievementStats {
+    const focusSessions = sessions.filter(
+      (s) => s.completed && s.type === "work",
+    );
+    const endedAt = (s: PomodoroSession) =>
+      s.completedAt ?? s.startedAt + DateTimeService.secondsToMs(s.duration);
+    const completedTasks = tasks.filter(
+      (t) => t.completed && t.status !== "cancelled",
+    );
+    const monthStart = DateTimeService.getStartOfMonth().getTime();
+
+    return {
+      totalSessions: focusSessions.length,
+      completedTasks: completedTasks.length,
+      streak: this.calculateStreak(focusSessions).current,
+      todayFocusMinutes: Math.floor(
+        this.getTodayFocusTime(focusSessions) / TIME_SECONDS.MINUTE,
+      ),
+      todayCompletedTasks: completedTasks.filter(
+        (t) => t.completedAt && DateTimeService.isToday(t.completedAt),
+      ).length,
+      monthSessions: focusSessions.filter((s) => endedAt(s) >= monthStart)
+        .length,
+      earlySessions: focusSessions.filter(
+        (s) => new Date(endedAt(s)).getHours() < 9,
+      ).length,
+      lateSessions: focusSessions.filter(
+        (s) => new Date(endedAt(s)).getHours() >= 22,
+      ).length,
     };
   }
 

@@ -66,7 +66,7 @@ export class TaskService {
       upcoming: tasks.filter(
         (t) =>
           !!t.dueDate &&
-          t.dueDate > now.getTime() &&
+          !DateTimeService.isDueDatePast(t.dueDate, now.getTime()) &&
           !t.completed &&
           !t.failedAt,
       ),
@@ -77,7 +77,7 @@ export class TaskService {
           (t.status === "todo" || t.status === "in-progress") &&
           !t.completed &&
           t.dueDate &&
-          t.dueDate < now.getTime(),
+          DateTimeService.isDueDatePast(t.dueDate, now.getTime()),
       ),
       postponed: tasks.filter((t) => t.status === "postponed"),
       cancelled: tasks.filter((t) => t.status === "cancelled"),
@@ -198,7 +198,7 @@ export class TaskService {
   static isOverdue(task: Task): boolean {
     if (!task.dueDate || task.completed || task.status === "postponed")
       return false;
-    return task.dueDate < new Date().getTime();
+    return DateTimeService.isDueDatePast(task.dueDate);
   }
 
   /**

@@ -8,9 +8,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import Card, { CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { useAchievements } from "@/hooks/useAchievements";
+import { useSession } from "@/hooks/useAuth";
+import { useStats } from "@/hooks/useStats";
 import { useTasks } from "@/hooks/useTasks";
+import { ROUTES } from "@/constants";
 import { StatsService } from "@/lib/domain/services/StatsService";
 import { ChevronDown } from "lucide-react";
 import { useState, useMemo, useEffect, useRef, useId } from "react";
@@ -46,12 +50,24 @@ const DomainStats = dynamic(
 );
 
 export default function StatsPage() {
-  const { unlockedAchievements, lockedAchievements } = useAchievements();
-  const { tasks } = useTasks();
+  const router = useRouter();
+  const { status } = useSession();
+  const { tasks, updateTask, deleteTask } = useTasks();
+  const { sessions } = useStats();
+  const { unlockedAchievements, lockedAchievements } = useAchievements({
+    sessions,
+    tasks,
+  });
   const [activeTab, setActiveTab] = useState<StatsTab>("achievements");
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
   const mobileMenuId = useId();
+
+  useEffect(() => {
+    if (status === "unauthenticated") {
+      router.replace(ROUTES.SIGN_IN);
+    }
+  }, [status, router]);
 
   // États de recherche pour chaque section de tâches
   const [completedSearch, setCompletedSearch] = useState("");
@@ -156,6 +172,14 @@ export default function StatsPage() {
     setActiveTab(tab);
     setIsMobileMenuOpen(false);
   };
+
+  if (status !== "authenticated") {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <MyLoader label="Loading" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-12">
@@ -298,6 +322,8 @@ export default function StatsPage() {
                   }
                 >
                   <TaskHistoryList
+                    updateTask={updateTask}
+                    deleteTask={deleteTask}
                     tasks={filteredCompletedTasks}
                     type="completed"
                   />
@@ -331,6 +357,8 @@ export default function StatsPage() {
                   }
                 >
                   <TaskHistoryList
+                    updateTask={updateTask}
+                    deleteTask={deleteTask}
                     tasks={filteredInProgressTasks}
                     type="in-progress"
                   />
@@ -364,6 +392,8 @@ export default function StatsPage() {
                   }
                 >
                   <TaskHistoryList
+                    updateTask={updateTask}
+                    deleteTask={deleteTask}
                     tasks={filteredUpcomingTasks}
                     type="upcoming"
                   />
@@ -398,6 +428,8 @@ export default function StatsPage() {
                     }
                   >
                     <TaskHistoryList
+                      updateTask={updateTask}
+                      deleteTask={deleteTask}
                       tasks={filteredFailedTasks}
                       type="failed"
                     />
@@ -432,7 +464,12 @@ export default function StatsPage() {
                         : ""
                     }
                   >
-                    <TaskHistoryList tasks={filteredOverdueTasks} type="all" />
+                    <TaskHistoryList
+                      updateTask={updateTask}
+                      deleteTask={deleteTask}
+                      tasks={filteredOverdueTasks}
+                      type="all"
+                    />
                   </div>
                 </CardContent>
               </Card>

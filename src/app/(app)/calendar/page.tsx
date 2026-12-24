@@ -6,12 +6,12 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { endOfDay } from "date-fns";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/hooks/useAuth";
 import dynamic from "next/dynamic";
 import { useTasks } from "@/hooks/useTasks";
-import { Task } from "@/types";
 import TaskViewModal from "@/app/(app)/tasks/_components/modals/TaskViewModal";
 import { MyLoader } from "@/components/shared/MyLoader";
 import { ROUTES } from "@/constants";
@@ -40,7 +40,12 @@ export default function CalendarPage() {
     deleteSubTask,
     addTask,
   } = useTasks();
-  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const selectedTask = tasks.find((task) => task.id === selectedTaskId);
+
+  useEffect(() => {
+    if (status === "unauthenticated") router.push(ROUTES.SIGN_IN);
+  }, [status, router]);
 
   if (status === "loading") {
     return (
@@ -51,7 +56,6 @@ export default function CalendarPage() {
   }
 
   if (!session) {
-    router.push(ROUTES.SIGN_IN);
     return null;
   }
 
@@ -67,9 +71,14 @@ export default function CalendarPage() {
 
       <CalendarView
         tasks={tasks}
-        onTaskClick={(task) => setSelectedTask(task)}
-        onCreateTask={async (taskData) => {
-          await addTask(taskData as Omit<Task, "id" | "userId" | "createdAt">);
+        onTaskClick={(task) => setSelectedTaskId(task.id)}
+        onCreateTask={async (title, date) => {
+          const taskId = await addTask({
+            title,
+            dueDate: endOfDay(date).getTime(),
+            scheduling: { startDate: date.getTime() },
+          });
+          return taskId !== null;
         }}
       />
 
@@ -77,7 +86,7 @@ export default function CalendarPage() {
         <TaskViewModal
           key={selectedTask.id}
           task={selectedTask}
-          onClose={() => setSelectedTask(null)}
+          onClose={() => setSelectedTaskId(null)}
           onUpdate={(updates) => updateTask(selectedTask.id, updates)}
           onAddSubTask={(title) => addSubTask(selectedTask.id, title)}
           onToggleSubTask={(subTaskId) =>

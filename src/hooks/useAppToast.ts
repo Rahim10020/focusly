@@ -14,6 +14,9 @@ function getErrorMessage(cause: unknown, fallbackMessage: string): string {
   if (cause instanceof Error && cause.message.trim().length > 0) {
     return cause.message;
   }
+  if (typeof cause === "string" && cause.trim().length > 0) {
+    return cause;
+  }
   return fallbackMessage;
 }
 

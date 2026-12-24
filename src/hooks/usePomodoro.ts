@@ -10,6 +10,7 @@ import { TimerStatus, PomodoroSession } from "@/types";
 import { TimerSettings } from "./useSettings";
 import { logger } from "@/lib/logger";
 import { STORAGE_KEYS, TIME_MS } from "@/constants";
+import { createId } from "@/lib/utils/id";
 
 /**
  * Configuration options for the usePomodoro hook.
@@ -39,11 +40,16 @@ interface PersistedTimerState {
   completedCycles: number;
   currentSessionStart: number | null;
   initialTimeLeft: number;
+  /** When the running session ends, so that time away counts exactly once */
+  endsAt?: number | null;
   savedAt: number;
 }
 
 const STORAGE_KEY = STORAGE_KEYS.POMODORO_STATE;
-const STATE_RESTORE_TIME = Date.now();
+
+/** Seconds left before a timestamp, never negative */
+const secondsUntil = (endsAt: number) =>
+  Math.max(0, Math.ceil((endsAt - Date.now()) / TIME_MS.SECOND));
 
 /**
  * Hook for managing Pomodoro timer state and controls.
@@ -53,6 +59,7 @@ const STATE_RESTORE_TIME = Date.now();
  * @param {UsePomodoroOptions} options - Configuration options for the timer
  * @returns {Object} Timer state and control functions
  * @returns {number} returns.timeLeft - Remaining time in seconds
+ * @returns {number} returns.totalTime - Full length of the current session in seconds
  * @returns {TimerStatus} returns.status - Current timer status ('idle' | 'running' | 'paused')
  * @returns {'work' | 'break'} returns.sessionType - Type of current session
  * @returns {number} returns.completedCycles - Number of completed work/break cycles
@@ -93,15 +100,10 @@ export function usePomodoro(options: UsePomodoroOptions) {
       const state: PersistedTimerState = JSON.parse(stored);
 
       // Check if state is stale (older than 24 hours)
-      const age = STATE_RESTORE_TIME - state.savedAt;
+      const age = Date.now() - state.savedAt;
       if (age > TIME_MS.DAY) {
         logger.info("Pomodoro state is stale, clearing", { age });
         localStorage.removeItem(STORAGE_KEY);
-        return null;
-      }
-
-      // If state was idle, don't restore
-      if (state.status === "idle") {
         return null;
       }
 
@@ -120,8 +122,17 @@ export function usePomodoro(options: UsePomodoroOptions) {
 
   const persistedState = useMemo(() => loadPersistedState(), []);
 
-  const [timeLeft, setTimeLeft] = useState(
-    persistedState?.timeLeft ?? settings.workDuration,
+  // States saved by older versions have no endsAt: rebuild it from savedAt
+  const restoredEndsAt =
+    persistedState?.status === "running"
+      ? (persistedState.endsAt ??
+        persistedState.savedAt! + persistedState.timeLeft! * TIME_MS.SECOND)
+      : null;
+
+  const [timeLeft, setTimeLeft] = useState(() =>
+    restoredEndsAt
+      ? secondsUntil(restoredEndsAt)
+      : (persistedState?.timeLeft ?? settings.workDuration),
   );
   const [status, setStatus] = useState<TimerStatus>(
     persistedState?.status ?? "idle",
@@ -138,7 +149,22 @@ export function usePomodoro(options: UsePomodoroOptions) {
   const [initialTimeLeft, setInitialTimeLeft] = useState(
     persistedState?.initialTimeLeft ?? settings.workDuration,
   );
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+  const [endsAt, setEndsAt] = useState<number | null>(restoredEndsAt);
+  // Only a session that ended by itself may start the next one
+  const [canAutoStart, setCanAutoStart] = useState(false);
+  const completedEndsAtRef = useRef<number | null>(null);
+
+  const getBreakDuration = useCallback(
+    (cycles: number) =>
+      cycles > 0 && cycles % settings.cyclesBeforeLongBreak === 0
+        ? settings.longBreakDuration
+        : settings.shortBreakDuration,
+    [
+      settings.cyclesBeforeLongBreak,
+      settings.longBreakDuration,
+      settings.shortBreakDuration,
+    ],
+  );
 
   // Save state to localStorage whenever it changes
   useEffect(() => {
@@ -150,6 +176,7 @@ export function usePomodoro(options: UsePomodoroOptions) {
         completedCycles,
         currentSessionStart,
         initialTimeLeft,
+        endsAt,
         savedAt: Date.now(),
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -163,180 +190,144 @@ export function usePomodoro(options: UsePomodoroOptions) {
     completedCycles,
     currentSessionStart,
     initialTimeLeft,
+    endsAt,
   ]);
 
-  // Restore running timer on mount
-  useEffect(() => {
-    if (
-      persistedState &&
-      persistedState.status === "running" &&
-      persistedState.currentSessionStart &&
-      persistedState.timeLeft !== undefined
-    ) {
-      const elapsed = Math.floor(
-        (Date.now() - persistedState.currentSessionStart) / 1000,
-      );
-      const remaining = persistedState.timeLeft - elapsed;
+  /** Prepare the session that follows, without starting it */
+  const goToNextSession = useCallback(
+    (cycles: number) => {
+      const nextType = sessionType === "work" ? "break" : "work";
+      const duration =
+        nextType === "break" ? getBreakDuration(cycles) : settings.workDuration;
+      setStatus("idle");
+      setEndsAt(null);
+      setCurrentSessionStart(null);
+      setSessionType(nextType);
+      setTimeLeft(duration);
+      setInitialTimeLeft(duration);
+    },
+    [sessionType, getBreakDuration, settings.workDuration],
+  );
 
-      if (remaining > 0) {
-        logger.info("Resuming pomodoro timer", {
-          elapsed,
-          remaining,
-          sessionType: persistedState.sessionType,
-        });
-        setTimeLeft(remaining);
-        setStatus("running");
+  const handleSessionComplete = useCallback(
+    (completedAt: number) => {
+      const session: PomodoroSession = {
+        id: createId(),
+        type: sessionType,
+        duration: initialTimeLeft,
+        completed: true,
+        startedAt: currentSessionStart || completedAt,
+        completedAt,
+        taskId: activeTaskId || undefined,
+      };
+
+      onSessionComplete?.(session);
+
+      // Call specific callbacks
+      if (sessionType === "work") {
+        onWorkComplete?.();
       } else {
-        logger.info("Pomodoro session completed while away", {
-          sessionType: persistedState.sessionType,
-        });
-        // Session completed while user was away
-        setTimeLeft(0);
+        onBreakComplete?.();
       }
-    }
-  }, [persistedState]);
 
-  const handleSessionComplete = useCallback(() => {
-    const completed = timeLeft === 0;
-    const session: PomodoroSession = {
-      id: `session-${Date.now()}`,
-      type: sessionType,
-      duration: initialTimeLeft,
-      completed,
-      startedAt: currentSessionStart || Date.now(),
-      completedAt: completed ? Date.now() : undefined,
-      taskId: activeTaskId || undefined,
-    };
-
-    onSessionComplete?.(session);
-
-    // Call specific callbacks
-    if (sessionType === "work") {
-      onWorkComplete?.();
-    } else {
-      onBreakComplete?.();
-    }
-
-    setStatus("idle");
-    setCurrentSessionStart(null);
-
-    if (sessionType === "work") {
-      const newCompletedCycles = completedCycles + 1;
-      setCompletedCycles(newCompletedCycles);
-
-      const isLongBreak =
-        newCompletedCycles % settings.cyclesBeforeLongBreak === 0;
-      setSessionType("break");
-      const breakDuration = isLongBreak
-        ? settings.longBreakDuration
-        : settings.shortBreakDuration;
-      setTimeLeft(breakDuration);
-      setInitialTimeLeft(breakDuration);
-    } else {
-      setSessionType("work");
-      setTimeLeft(settings.workDuration);
-      setInitialTimeLeft(settings.workDuration);
-    }
-  }, [
-    timeLeft,
-    sessionType,
-    initialTimeLeft,
-    currentSessionStart,
-    activeTaskId,
-    onSessionComplete,
-    onWorkComplete,
-    onBreakComplete,
-    settings,
-    completedCycles,
-  ]);
+      const cycles =
+        sessionType === "work" ? completedCycles + 1 : completedCycles;
+      setCompletedCycles(cycles);
+      setCanAutoStart(true);
+      goToNextSession(cycles);
+    },
+    [
+      sessionType,
+      initialTimeLeft,
+      currentSessionStart,
+      activeTaskId,
+      onSessionComplete,
+      onWorkComplete,
+      onBreakComplete,
+      completedCycles,
+      goToNextSession,
+    ],
+  );
 
   // Update timeLeft when settings change and timer is idle
   useEffect(() => {
     if (status === "idle") {
-      if (sessionType === "work") {
-        setTimeLeft(settings.workDuration);
-        setInitialTimeLeft(settings.workDuration);
-      } else {
-        const isLongBreak =
-          completedCycles % settings.cyclesBeforeLongBreak === 0;
-        const breakDuration = isLongBreak
-          ? settings.longBreakDuration
-          : settings.shortBreakDuration;
-        setTimeLeft(breakDuration);
-        setInitialTimeLeft(breakDuration);
-      }
-    }
-  }, [settings, status, sessionType, completedCycles]);
-
-  useEffect(() => {
-    if (status === "running" && timeLeft > 0) {
-      intervalRef.current = setInterval(() => {
-        setTimeLeft((prev) => prev - 1);
-      }, TIME_MS.SECOND);
-    } else if (timeLeft === 0) {
-      handleSessionComplete();
-    }
-
-    return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-    };
-  }, [status, timeLeft, handleSessionComplete]);
-
-  useEffect(() => {
-    if (status === "running" && !currentSessionStart) {
-      setCurrentSessionStart(Date.now());
-    }
-  }, [status, currentSessionStart]);
-
-  // Auto-start breaks and pomodoros
-  useEffect(() => {
-    if (
-      status === "idle" &&
-      sessionType === "break" &&
-      settings.autoStartBreaks
-    ) {
-      const timeoutId = setTimeout(() => setStatus("running"), TIME_MS.SECOND);
-      return () => clearTimeout(timeoutId);
-    }
-    if (
-      status === "idle" &&
-      sessionType === "work" &&
-      settings.autoStartPomodoros &&
-      completedCycles > 0
-    ) {
-      const timeoutId = setTimeout(() => setStatus("running"), TIME_MS.SECOND);
-      return () => clearTimeout(timeoutId);
+      const duration =
+        sessionType === "work"
+          ? settings.workDuration
+          : getBreakDuration(completedCycles);
+      setTimeLeft(duration);
+      setInitialTimeLeft(duration);
     }
   }, [
+    settings.workDuration,
+    getBreakDuration,
     status,
     sessionType,
-    settings.autoStartBreaks,
-    settings.autoStartPomodoros,
     completedCycles,
   ]);
 
+  // The remaining time is always read from the clock: browsers slow timers
+  // down in background tabs, so counting ticks would drift.
+  useEffect(() => {
+    if (status !== "running" || !endsAt) return;
+
+    const update = () => setTimeLeft(secondsUntil(endsAt));
+    update();
+    const interval = setInterval(update, TIME_MS.SECOND);
+    document.addEventListener("visibilitychange", update);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [status, endsAt]);
+
+  useEffect(() => {
+    if (status !== "running" || !endsAt || timeLeft > 0) return;
+    // timeLeft can still hold the value of the previous session
+    if (secondsUntil(endsAt) > 0) return;
+    if (completedEndsAtRef.current === endsAt) return;
+    completedEndsAtRef.current = endsAt;
+    handleSessionComplete(endsAt);
+  }, [status, timeLeft, endsAt, handleSessionComplete]);
+
   const start = useCallback(() => {
+    const now = Date.now();
+    setCanAutoStart(false);
+    setCurrentSessionStart((prev) => prev ?? now);
+    setEndsAt(now + timeLeft * TIME_MS.SECOND);
     setStatus("running");
-  }, []);
+  }, [timeLeft]);
+
+  // Auto-start breaks and pomodoros
+  const shouldAutoStart =
+    canAutoStart &&
+    status === "idle" &&
+    (sessionType === "break"
+      ? settings.autoStartBreaks
+      : settings.autoStartPomodoros);
+
+  useEffect(() => {
+    if (!shouldAutoStart) return;
+    const timeoutId = setTimeout(start, TIME_MS.SECOND);
+    return () => clearTimeout(timeoutId);
+  }, [shouldAutoStart, start]);
 
   const pause = useCallback(() => {
+    if (endsAt) setTimeLeft(secondsUntil(endsAt));
+    setEndsAt(null);
     setStatus("paused");
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-    }
-  }, []);
+  }, [endsAt]);
 
   const reset = useCallback(() => {
     setStatus("idle");
+    setEndsAt(null);
+    setCanAutoStart(false);
     setSessionType("work");
     setTimeLeft(settings.workDuration);
     setInitialTimeLeft(settings.workDuration);
     setCurrentSessionStart(null);
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-    }
     // Clear persisted state
     try {
       localStorage.removeItem(STORAGE_KEY);
@@ -346,12 +337,15 @@ export function usePomodoro(options: UsePomodoroOptions) {
     }
   }, [settings.workDuration]);
 
+  // A skipped session is not a finished one: it is neither saved nor counted
   const skip = useCallback(() => {
-    setTimeLeft(0);
-  }, []);
+    setCanAutoStart(false);
+    goToNextSession(completedCycles);
+  }, [goToNextSession, completedCycles]);
 
   return {
     timeLeft,
+    totalTime: initialTimeLeft,
     status,
     sessionType,
     completedCycles,

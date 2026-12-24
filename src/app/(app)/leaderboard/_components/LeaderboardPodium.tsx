@@ -76,7 +76,7 @@ const TAB_STYLES: Record<LeaderboardTab, TabStyle> = {
   time: {
     label: "focused",
     getDisplayValue: (user) =>
-      DateTimeService.formatTime(user.stats?.total_focus_time ?? 0),
+      DateTimeService.formatDuration(user.stats?.total_focus_time ?? 0),
   },
   streak: {
     label: "day streak",

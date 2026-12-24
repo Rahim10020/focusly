@@ -20,7 +20,7 @@ interface HomeNotificationsProps {
 }
 
 export function HomeNotifications({ maxDisplay = 5 }: HomeNotificationsProps) {
-  const { notifications, markAsRead } = useNotificationsContext();
+  const { notifications, markAsRead, markAllAsRead } = useNotificationsContext();
 
   if (notifications.length === 0) {
     return null;
@@ -32,7 +32,7 @@ export function HomeNotifications({ maxDisplay = 5 }: HomeNotificationsProps) {
         <div className="flex items-center justify-between">
           <CardTitle>Notifications</CardTitle>
           <button
-            onClick={() => notifications.forEach((n) => markAsRead(n.id))}
+            onClick={markAllAsRead}
             className="text-sm text-muted-foreground hover:text-foreground"
           >
             Mark all read

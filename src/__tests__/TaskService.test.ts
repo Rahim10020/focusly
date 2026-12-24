@@ -191,9 +191,14 @@ describe("TaskService", () => {
   describe("isOverdue", () => {
     it("should return true for overdue task", () => {
       const task = createTask({
-        dueDate: Date.now() - 1000,
+        dueDate: Date.now() - 24 * 60 * 60 * 1000,
       });
       expect(TaskService.isOverdue(task)).toBe(true);
+    });
+
+    it("should return false for a task due today", () => {
+      const task = createTask({ dueDate: new Date().setHours(0, 0, 0, 0) });
+      expect(TaskService.isOverdue(task)).toBe(false);
     });
 
     it("should return false for postponed task", () => {

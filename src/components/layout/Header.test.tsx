@@ -75,6 +75,24 @@ describe("Header mobile drawer", () => {
     expect(document.body.style.overflow).toBe("");
   });
 
+  it("does not go back in history when a link opens another page", () => {
+    const back = vi.spyOn(window.history, "back");
+    render(<Header mainContentId={mainContentId} />);
+    const openAndFollow = (name: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "Toggle menu" }));
+      const menu = within(screen.getByLabelText("Mobile navigation"));
+      fireEvent.click(menu.getByRole("link", { name }));
+    };
+
+    openAndFollow("Tasks");
+    expect(back).not.toHaveBeenCalled();
+
+    // The current page has nothing to open: only the menu is undone
+    openAndFollow("Dashboard");
+    expect(back).toHaveBeenCalledOnce();
+    back.mockRestore();
+  });
+
   it("shows authenticated account actions and closes before signing out", async () => {
     mocks.session = { user: { name: "Ada" } };
     render(<Header mainContentId={mainContentId} />);

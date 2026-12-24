@@ -17,6 +17,10 @@ import {
 } from "@/lib/api/middleware";
 import { UpdateFriendRequestSchema } from "@/lib/api/schemas";
 import { successResponse, Errors } from "@/lib/api/utils/response";
+import {
+  clearFriendRequestNotification,
+  notifyFriendEvent,
+} from "@/lib/api/notifications";
 import { getUserSupabaseClient } from "@/lib/api/supabase";
 import { logger } from "@/lib/logger";
 import type { AuthContext } from "@/lib/api/middleware/auth";
@@ -64,10 +68,13 @@ async function putHandler(
 
   // Update friendship status
   const newStatus = action === "accept" ? "accepted" : "rejected";
-  const { error: updateError } = await supabase
+  const { data: updatedData, error: updateError } = await supabase
     .from("friends")
     .update({ status: newStatus })
-    .eq("id", friendId);
+    .eq("id", friendId)
+    .eq("status", "pending")
+    .select("*")
+    .maybeSingle();
 
   if (updateError) {
     logger.error("Error updating friend request", updateError as Error, {
@@ -77,47 +84,20 @@ async function putHandler(
     throw new Error("Failed to update friend request");
   }
 
-  // Delete original friend request notification
-  try {
-    await supabase
-      .from("notifications")
-      .delete()
-      .eq("type", "friend_request")
-      .eq("data->friend_request_id", friendId);
-  } catch {
-    // Don't fail if notification deletion fails
+  // Another tab may have answered in the meantime
+  if (!updatedData) {
+    return Errors.badRequest("Request already processed");
   }
 
-  // Create notification for the other party
-  const notificationType =
-    action === "accept" ? "friend_accepted" : "friend_rejected";
-  try {
-    await supabase.from("notifications").insert({
-      user_id: typedData.sender_id,
-      type: notificationType,
-      title:
-        action === "accept"
-          ? "Friend Request Accepted"
-          : "Friend Request Rejected",
-      message:
-        action === "accept"
-          ? "Your friend request was accepted"
-          : "Your friend request was rejected",
-      data: { friend_request_id: friendId },
-      read: false,
-    });
-  } catch {
-    // Don't fail if notification creation fails
-  }
+  await clearFriendRequestNotification(friendId);
+  await notifyFriendEvent({
+    userId: typedData.sender_id,
+    actorId: auth.userId,
+    friendRequestId: friendId,
+    event: action === "accept" ? "accepted" : "rejected",
+  });
 
-  // Fetch updated friend request to return
-  const { data: updatedData } = await supabase
-    .from("friends")
-    .select("*")
-    .eq("id", friendId)
-    .single();
-
-  return successResponse(updatedData || {});
+  return successResponse(updatedData);
 }
 
 /**
@@ -173,6 +153,8 @@ async function deleteHandler(
     throw new Error("Failed to remove friend");
   }
 
+  await clearFriendRequestNotification(friendshipId);
+
   logger.info("Friendship removed", {
     action: "removeFriend",
     friendshipId,
@@ -186,13 +168,13 @@ export const PUT = compose(
   withErrorHandling(),
   withLogging(),
   withValidation(UpdateFriendRequestSchema),
-  withRateLimit("standard"),
   withAuthRequired(),
+  withRateLimit("standard"),
 )(putHandler);
 
 export const DELETE = compose(
   withErrorHandling(),
   withLogging(),
-  withRateLimit("standard"),
   withAuthRequired(),
+  withRateLimit("standard"),
 )(deleteHandler);

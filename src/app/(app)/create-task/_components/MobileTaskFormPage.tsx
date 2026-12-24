@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeftLgIcon } from "@/components/shared/icons";
 import { Priority, SubDomain } from "@/types";
+import { DateTimeService } from "@/lib/domain/services/DateTimeService";
 import TaskFormContent from "@/app/(app)/tasks/_components/modals/TaskFormContent";
 import TaskModalHeader from "@/app/(app)/tasks/_components/modals/TaskModalHeader";
 import TaskModalFooter from "@/app/(app)/tasks/_components/modals/TaskModalFooter";
@@ -12,7 +13,7 @@ import { TaskFormData } from "@/app/(app)/tasks/_components/modals/TaskEditModal
 
 interface MobileTaskFormPageProps {
   onClose: () => void;
-  onSave: (taskData: TaskFormData) => void;
+  onSave: (taskData: TaskFormData) => void | Promise<void>;
 }
 
 export default function MobileTaskFormPage({
@@ -41,13 +42,16 @@ export default function MobileTaskFormPage({
   ]);
   const [recurrenceEndDate, setRecurrenceEndDate] = useState("");
 
-  const handleSubmit = () => {
-    if (!title.trim()) return;
-    onSave({
+  const [isSaving, setIsSaving] = useState(false);
+
+  const handleSubmit = async () => {
+    if (!title.trim() || isSaving) return;
+    setIsSaving(true);
+    await onSave({
       title: title.trim(),
       priority,
-      dueDate: dueDate ? new Date(dueDate).getTime() : undefined,
-      startDate: startDate ? new Date(startDate).getTime() : undefined,
+      dueDate: DateTimeService.parseDateInput(dueDate, "end"),
+      startDate: DateTimeService.parseDateInput(startDate),
       startTime: startTime || undefined,
       endTime: endTime || undefined,
       estimatedDuration: estimatedDuration
@@ -67,6 +71,7 @@ export default function MobileTaskFormPage({
       recurrenceEndDate:
         isRecurring && recurrenceEndDate ? recurrenceEndDate : undefined,
     });
+    setIsSaving(false);
   };
 
   return (
@@ -127,6 +132,7 @@ export default function MobileTaskFormPage({
       <TaskModalFooter
         isEditing={false}
         isValid={!!title.trim()}
+        isSaving={isSaving}
         onClose={onClose}
         onSubmit={handleSubmit}
       />

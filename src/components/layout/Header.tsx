@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -38,6 +44,7 @@ function Header({ mainContentId = "main-content" }: HeaderProps) {
     if (previousPathnameRef.current === pathname) return;
 
     previousPathnameRef.current = pathname;
+    historyPushedRef.current = false;
     const animationFrame = window.requestAnimationFrame(closeMenu);
     return () => window.cancelAnimationFrame(animationFrame);
   }, [pathname, closeMenu]);
@@ -49,6 +56,21 @@ function Header({ mainContentId = "main-content" }: HeaderProps) {
       window.history.back();
     }
   }, [closeMenu]);
+
+  // The link replaces the history entry of the menu. Going back here as well
+  // would cancel the navigation.
+  const handleMobileLinkClick = useCallback(
+    (event: ReactMouseEvent<HTMLAnchorElement>, href: string) => {
+      if (href === pathname) {
+        event.preventDefault();
+        closeMenuAndRestoreHistory();
+        return;
+      }
+      historyPushedRef.current = false;
+      closeMenu();
+    },
+    [pathname, closeMenu, closeMenuAndRestoreHistory],
+  );
 
   useEffect(() => {
     if (!isMenuOpen) {
@@ -65,7 +87,7 @@ function Header({ mainContentId = "main-content" }: HeaderProps) {
       if (event.key === "Escape") closeMenuAndRestoreHistory();
     };
     const handleResize = () => {
-      if (window.innerWidth >= 768) closeMenu();
+      if (window.innerWidth >= 768) closeMenuAndRestoreHistory();
     };
 
     document.body.style.overflow = "hidden";
@@ -77,7 +99,7 @@ function Header({ mainContentId = "main-content" }: HeaderProps) {
       document.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("resize", handleResize);
     };
-  }, [isMenuOpen, closeMenuAndRestoreHistory, closeMenu]);
+  }, [isMenuOpen, closeMenuAndRestoreHistory]);
 
   useEffect(() => {
     if (!isMenuOpen) return;
@@ -165,6 +187,7 @@ function Header({ mainContentId = "main-content" }: HeaderProps) {
     if (!isMenuOpen) return;
 
     const handlePopState = () => {
+      historyPushedRef.current = false;
       closeMenu();
     };
 
@@ -311,50 +334,57 @@ function Header({ mainContentId = "main-content" }: HeaderProps) {
             >
               <Link
                 href={ROUTES.DASHBOARD}
+                replace
                 className={`px-4 py-3 text-2xl font-normal transition-all text-center ${pathname === ROUTES.DASHBOARD ? "text-white font-medium underline" : "text-white"}`}
-                onClick={closeMenuAndRestoreHistory}
+                onClick={(event) => handleMobileLinkClick(event, ROUTES.DASHBOARD)}
               >
                 Dashboard
               </Link>
               <Link
                 href={ROUTES.TASKS}
+                replace
                 className={`px-4 py-3 text-2xl font-normal transition-all text-center ${pathname === ROUTES.TASKS ? "text-white font-medium underline" : "text-white"}`}
-                onClick={closeMenuAndRestoreHistory}
+                onClick={(event) => handleMobileLinkClick(event, ROUTES.TASKS)}
               >
                 Tasks
               </Link>
               <Link
                 href={ROUTES.CALENDAR}
+                replace
                 className={`px-4 py-3 text-2xl font-normal transition-all text-center ${pathname === ROUTES.CALENDAR ? "text-white font-medium underline" : "text-white"}`}
-                onClick={closeMenuAndRestoreHistory}
+                onClick={(event) => handleMobileLinkClick(event, ROUTES.CALENDAR)}
               >
                 Calendar
               </Link>
               <Link
                 href={ROUTES.STATS}
+                replace
                 className={`px-4 py-3 text-2xl font-normal transition-all text-center ${pathname === ROUTES.STATS ? "text-white font-medium underline" : "text-white"}`}
-                onClick={closeMenuAndRestoreHistory}
+                onClick={(event) => handleMobileLinkClick(event, ROUTES.STATS)}
               >
                 Statistics
               </Link>
               <Link
                 href={ROUTES.FRIENDS}
+                replace
                 className={`px-4 py-3 text-2xl font-normal transition-all text-center ${pathname === ROUTES.FRIENDS ? "text-white font-medium underline" : "text-white"}`}
-                onClick={closeMenuAndRestoreHistory}
+                onClick={(event) => handleMobileLinkClick(event, ROUTES.FRIENDS)}
               >
                 Friends
               </Link>
               <Link
                 href={ROUTES.LEADERBOARD}
+                replace
                 className={`px-4 py-3 text-2xl font-normal transition-all text-center ${pathname === ROUTES.LEADERBOARD ? "text-white font-medium underline" : "text-white"}`}
-                onClick={closeMenuAndRestoreHistory}
+                onClick={(event) => handleMobileLinkClick(event, ROUTES.LEADERBOARD)}
               >
                 Leaderboard
               </Link>
               <Link
                 href={ROUTES.NOTIFICATIONS}
+                replace
                 className={`px-4 py-3 text-2xl font-normal transition-all text-center ${pathname === ROUTES.NOTIFICATIONS ? "text-white font-medium underline" : "text-white"}`}
-                onClick={closeMenuAndRestoreHistory}
+                onClick={(event) => handleMobileLinkClick(event, ROUTES.NOTIFICATIONS)}
               >
                 Notifications
               </Link>
@@ -363,15 +393,17 @@ function Header({ mainContentId = "main-content" }: HeaderProps) {
                 <>
                   <Link
                     href={ROUTES.PROFILE}
+                    replace
                     className={`px-4 py-3 text-2xl font-normal transition-all text-center ${pathname === ROUTES.PROFILE ? "text-white font-medium underline" : "text-white"}`}
-                    onClick={closeMenuAndRestoreHistory}
+                    onClick={(event) => handleMobileLinkClick(event, ROUTES.PROFILE)}
                   >
                     Profile
                   </Link>
                   <Link
                     href={ROUTES.SETTINGS}
+                    replace
                     className={`px-4 py-3 text-2xl font-normal transition-all text-center ${pathname === ROUTES.SETTINGS ? "text-white font-medium underline" : "text-white"}`}
-                    onClick={closeMenuAndRestoreHistory}
+                    onClick={(event) => handleMobileLinkClick(event, ROUTES.SETTINGS)}
                   >
                     Settings
                   </Link>
@@ -390,8 +422,9 @@ function Header({ mainContentId = "main-content" }: HeaderProps) {
               ) : (
                 <Link
                   href={ROUTES.SIGN_IN}
+                  replace
                   className={`px-4 py-3 text-2xl font-bold transition-all text-center ${pathname === ROUTES.SIGN_IN ? "text-white" : "text-white"}`}
-                  onClick={closeMenuAndRestoreHistory}
+                  onClick={(event) => handleMobileLinkClick(event, ROUTES.SIGN_IN)}
                 >
                   Sign In
                 </Link>

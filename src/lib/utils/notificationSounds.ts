@@ -4,6 +4,8 @@
  * @module lib/utils/notificationSounds
  */
 
+import { STORAGE_KEYS } from '@/constants';
+
 /**
  * Available notification sound types
  */
@@ -13,11 +15,19 @@ export type NotificationSoundType = 'achievement' | 'task' | 'friend' | 'default
  * Sound file paths for different notification types
  */
 const NOTIFICATION_SOUNDS: Record<NotificationSoundType, string> = {
-    achievement: '/sounds/achievement.mp3',
-    task: '/sounds/task.mp3',
-    friend: '/sounds/friend.mp3',
-    default: '/sounds/notification.mp3',
+    achievement: '/sounds/achievements.wav',
+    task: '/sounds/task.wav',
+    friend: '/sounds/friend.wav',
+    default: '/sounds/notification.wav',
 };
+
+/**
+ * Whether sounds are on in the settings. Read when a sound is about to play,
+ * so that a change applies at once everywhere.
+ */
+function isSoundEnabled(): boolean {
+    return localStorage.getItem(STORAGE_KEYS.SOUND_ENABLED) !== 'false';
+}
 
 /**
  * Plays a notification sound based on the specified type.
@@ -36,6 +46,8 @@ const NOTIFICATION_SOUNDS: Record<NotificationSoundType, string> = {
  * playNotificationSound('default');
  */
 export async function playNotificationSound(type: NotificationSoundType = 'default'): Promise<void> {
+    if (!isAudioSupported() || !isSoundEnabled()) return;
+
     try {
         const soundPath = NOTIFICATION_SOUNDS[type];
         const audio = new Audio(soundPath);

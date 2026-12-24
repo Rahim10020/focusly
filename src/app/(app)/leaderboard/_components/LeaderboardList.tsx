@@ -16,22 +16,20 @@ interface LeaderboardListProps {
   leaderboard: LeaderboardUser[];
   selectedTab: "tasks" | "time" | "streak";
   currentUserId?: string;
-  rankOffset?: number;
 }
 
 export function LeaderboardList({
   leaderboard,
   selectedTab,
   currentUserId,
-  rankOffset = 0,
 }: LeaderboardListProps) {
-  const getRankIcon = (index: number) => {
-    switch (index) {
-      case 0:
-        return "🥇";
+  const getRankIcon = (rank: number) => {
+    switch (rank) {
       case 1:
-        return "🥈";
+        return "🥇";
       case 2:
+        return "🥈";
+      case 3:
         return "🥉";
       default:
         return null;
@@ -43,7 +41,7 @@ export function LeaderboardList({
       case "tasks":
         return user.stats?.completed_tasks || 0;
       case "time":
-        return DateTimeService.formatTime(user.stats?.total_focus_time || 0);
+        return DateTimeService.formatDuration(user.stats?.total_focus_time || 0);
       case "streak":
         return user.stats?.streak || 0;
       default:
@@ -94,13 +92,13 @@ export function LeaderboardList({
             >
               <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
                 <div className="w-10 sm:w-12 text-center shrink-0">
-                  {getRankIcon(index + rankOffset) ? (
+                  {getRankIcon(user.rank) ? (
                     <span className="text-2xl sm:text-3xl">
-                      {getRankIcon(index + rankOffset)}
+                      {getRankIcon(user.rank)}
                     </span>
                   ) : (
                     <span className="text-lg sm:text-xl font-bold text-muted-foreground">
-                      #{index + rankOffset + 1}
+                      #{user.rank}
                     </span>
                   )}
                 </div>

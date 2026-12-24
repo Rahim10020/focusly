@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowLeftLgIcon } from "@/components/shared/icons";
 import { Priority, SubDomain, Task } from "@/types";
 import { DateTimeService } from "@/lib/domain/services/DateTimeService";
+import { applySubTaskChanges } from "@/lib/utils/subTaskChanges";
 import TaskModalHeader from "./TaskModalHeader";
 import TaskFormContent from "./TaskFormContent";
 import TaskViewFooter from "./details/TaskViewFooter";
@@ -22,23 +23,23 @@ interface MobileTaskEditPageProps {
 export default function MobileTaskEditPage({ task, onClose, onUpdate, onAddSubTask, onToggleSubTask, onDeleteSubTask }: MobileTaskEditPageProps) {
   const [title, setTitle] = useState(task.title || "");
   const [priority, setPriority] = useState<Priority | undefined>(task.priority);
-  const [dueDate, setDueDate] = useState(task.dueDate ? new Date(task.dueDate).toISOString().split("T")[0] : "");
-  const [startDate, setStartDate] = useState(task.startDate ? new Date(task.startDate).toISOString().split("T")[0] : "");
+  const [dueDate, setDueDate] = useState(DateTimeService.toDateInput(task.dueDate));
+  const [startDate, setStartDate] = useState(DateTimeService.toDateInput(task.startDate));
   const [startTime, setStartTime] = useState(task.startTime || "");
   const [endTime, setEndTime] = useState(task.endTime || "");
   const [estimatedDuration, setEstimatedDuration] = useState(task.estimatedDuration?.toString() || "");
   const [selectedSubDomain, setSelectedSubDomain] = useState<SubDomain | undefined>(task.subDomain);
-  const [subTasks, setSubTasks] = useState(task.subTasks || []);
+  const subTasks = task.subTasks || [];
   const [isRecurring, setIsRecurring] = useState(task.isRecurring || false);
   const [recurrencePattern, setRecurrencePattern] = useState<"daily" | "weekly" | "monthly" | "custom">(task.recurrencePattern || "daily");
   const [recurrenceInterval, setRecurrenceInterval] = useState((task.recurrenceInterval || 1).toString());
   const [recurrenceDaysOfWeek, setRecurrenceDaysOfWeek] = useState<number[]>(task.recurrenceDaysOfWeek || [1, 3, 5]);
   const [recurrenceEndDate, setRecurrenceEndDate] = useState(task.recurrenceEndDate || "");
 
-  const handleSave = () => onUpdate({
+  const handleSave = (extra?: Partial<Task>) => onUpdate({
     title: title.trim(), priority,
-    dueDate: dueDate ? new Date(dueDate).getTime() : undefined,
-    startDate: startDate ? new Date(startDate).getTime() : undefined,
+    dueDate: DateTimeService.parseDateInput(dueDate, "end"),
+    startDate: DateTimeService.parseDateInput(startDate),
     startTime: startTime || undefined, endTime: endTime || undefined,
     estimatedDuration: estimatedDuration ? parseInt(estimatedDuration) : undefined,
     subDomain: selectedSubDomain, isRecurring: isRecurring || undefined,
@@ -46,6 +47,7 @@ export default function MobileTaskEditPage({ task, onClose, onUpdate, onAddSubTa
     recurrenceInterval: isRecurring ? parseInt(recurrenceInterval) || 1 : undefined,
     recurrenceDaysOfWeek: isRecurring && recurrencePattern === "custom" ? recurrenceDaysOfWeek : undefined,
     recurrenceEndDate: isRecurring && recurrenceEndDate ? recurrenceEndDate : undefined,
+    ...extra,
   });
 
   const handleStartTimeChange = (value: string) => {
@@ -59,33 +61,14 @@ export default function MobileTaskEditPage({ task, onClose, onUpdate, onAddSubTa
     if (duration !== null) setEstimatedDuration(duration);
   };
 
-  const handleSubTasksChange = (nextSubTasks: { id?: string; title: string; completed: boolean }[]) => {
-    const previousSubTasks = subTasks;
-    const changedAt = Date.now();
-    setSubTasks(nextSubTasks.map((subTask, index) => {
-      const previous = subTask.id
-        ? previousSubTasks.find((candidate) => candidate.id === subTask.id)
-        : previousSubTasks[index];
-      return {
-        id: subTask.id || previous?.id || `${changedAt}-${index}`,
-        title: subTask.title,
-        completed: subTask.completed,
-        createdAt: previous?.createdAt || changedAt,
-        completedAt: subTask.completed ? previous?.completedAt : undefined,
-      };
-    }));
-
-    const previousIds = new Set(previousSubTasks.map((subTask) => subTask.id));
-    const nextIds = new Set(nextSubTasks.map((subTask) => subTask.id).filter(Boolean));
-
-    nextSubTasks.filter((subTask) => !subTask.id).forEach((subTask) => onAddSubTask(subTask.title));
-    previousSubTasks.filter((subTask) => !nextIds.has(subTask.id)).forEach((subTask) => onDeleteSubTask(subTask.id));
-    nextSubTasks.forEach((subTask) => {
-      if (!subTask.id || !previousIds.has(subTask.id)) return;
-      const previous = previousSubTasks.find((candidate) => candidate.id === subTask.id);
-      if (previous && previous.completed !== subTask.completed) onToggleSubTask(subTask.id);
+  const handleSubTasksChange = (
+    nextSubTasks: { id?: string; title: string; completed: boolean }[],
+  ) =>
+    applySubTaskChanges(subTasks, nextSubTasks, {
+      onAdd: onAddSubTask,
+      onToggle: onToggleSubTask,
+      onDelete: onDeleteSubTask,
     });
-  };
 
   return (
     <div className="-mx-6 -my-8 min-h-[calc(100vh-4rem)] bg-card flex flex-col">
@@ -100,7 +83,7 @@ export default function MobileTaskEditPage({ task, onClose, onUpdate, onAddSubTa
         <MobileTaskOptions selectedSubDomain={selectedSubDomain} onSubDomainChange={setSelectedSubDomain} subTasks={subTasks} onSubTasksChange={handleSubTasksChange} />
         <TaskMetaInfo createdAt={task.createdAt} completedAt={task.completedAt} pomodoroCount={task.pomodoroCount} />
       </div>
-      <TaskViewFooter task={task} onClose={onClose} onSave={handleSave} onUpdate={onUpdate} />
+      <TaskViewFooter task={task} onClose={onClose} onSave={handleSave} isValid={!!title.trim()} />
     </div>
   );
 }

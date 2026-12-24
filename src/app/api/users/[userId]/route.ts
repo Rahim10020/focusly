@@ -29,18 +29,28 @@ import type { AuthContext } from "@/lib/api/middleware/auth";
 // Validation schema for userId parameter
 const UserIdSchema = z.string().uuid("Invalid user ID format");
 type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
-type StatsRow = Database["public"]["Tables"]["stats"]["Row"];
 type PublicProfile = Pick<ProfileRow, "id" | "username" | "avatar_url">;
-type PublicStats = Pick<
-  StatsRow,
-  | "total_sessions"
-  | "completed_tasks"
-  | "total_tasks"
-  | "streak"
-  | "total_focus_time"
-  | "longest_streak"
-  | "tasks_completed_today"
+type PublicStats = Omit<
+  Database["public"]["Functions"]["compute_user_stats"]["Returns"][number],
+  "user_id"
 >;
+/** A stat hidden by its owner is sent as null */
+type VisibleStats = { [Field in keyof PublicStats]: PublicStats[Field] | null };
+
+/**
+ * Computes a user's stats from their sessions and tasks.
+ */
+async function getUserStats(userId: string): Promise<PublicStats | null> {
+  const { data, error } = await getAdminSupabaseClient().rpc(
+    "compute_user_stats",
+    { p_user_id: userId },
+  );
+  if (error) throw error;
+  if (!data?.[0]) return null;
+
+  const { user_id: _userId, ...stats } = data[0];
+  return stats;
+}
 
 /**
  * Derives a default username for a newly created profile.
@@ -108,14 +118,6 @@ async function getHandler(
       profileError = null;
     }
 
-    const { data: statsData, error: statsError } = await supabase
-      .from("stats")
-      .select(
-        "total_sessions, completed_tasks, total_tasks, streak, total_focus_time, longest_streak, tasks_completed_today",
-      )
-      .eq("user_id", userId)
-      .single();
-
     if (profileError || !profileData) {
       logger.error("Error fetching user profile", profileError as Error, {
         action: "getUserProfileOwn",
@@ -124,37 +126,30 @@ async function getHandler(
       return Errors.notFound("User not found");
     }
 
-    // Stats may not exist yet (e.g. trigger hasn't run); treat as null.
-    if (statsError && statsError.code !== "PGRST116") {
-      logger.error("Error fetching user stats", statsError as Error, {
-        action: "getUserStatsOwn",
-        userId,
-      });
-      return Errors.notFound("User stats not found");
-    }
-
     const data: PublicProfile & {
       stats: PublicStats | null;
       isFriend: boolean;
     } = {
       ...profileData,
-      stats: (statsData as PublicStats | null) ?? null,
+      stats: await getUserStats(userId),
       isFriend: true,
     };
     return successResponse(data);
   }
 
   // Check if viewer is a friend
-  const { data: friendship } = await supabase
-    .from("friends")
-    .select("id")
-    .or(
-      `and(sender_id.eq.${viewerId},receiver_id.eq.${userId}),and(sender_id.eq.${userId},receiver_id.eq.${viewerId})`,
-    )
-    .eq("status", "accepted")
-    .single();
-
-  const isFriend = !!friendship;
+  let isFriend = false;
+  if (viewerId) {
+    const { data: friendships } = await supabase
+      .from("friends")
+      .select("id")
+      .or(
+        `and(sender_id.eq.${viewerId},receiver_id.eq.${userId}),and(sender_id.eq.${userId},receiver_id.eq.${viewerId})`,
+      )
+      .eq("status", "accepted")
+      .limit(1);
+    isFriend = (friendships ?? []).length > 0;
+  }
 
   // Get visibility settings
   const { data: visibilitySettings } = await supabase
@@ -179,14 +174,6 @@ async function getHandler(
     .eq("id", userId)
     .single();
 
-  const { data: statsData, error: statsError } = await supabase
-    .from("stats")
-    .select(
-      "total_sessions, completed_tasks, total_tasks, streak, total_focus_time, longest_streak, tasks_completed_today",
-    )
-    .eq("user_id", userId)
-    .single();
-
   if (profileError || !profileData) {
     logger.error("Error fetching user profile", profileError as Error, {
       action: "getUserProfile",
@@ -196,37 +183,18 @@ async function getHandler(
     return Errors.notFound("User not found");
   }
 
-  if (statsError) {
-    logger.error("Error fetching user stats", statsError as Error, {
-      action: "getUserStats",
-      userId,
-      viewerId,
-    });
-    return Errors.notFound("User stats not found");
+  // Only the owner sees the stats they chose to hide
+  const stats = (await getUserStats(userId)) as VisibleStats | null;
+  if (stats) {
+    for (const field of Object.keys(stats) as (keyof VisibleStats)[]) {
+      if (visibilityMap.get(field) === false) stats[field] = null;
+    }
   }
 
   const userData: PublicProfile & {
-    stats: Partial<PublicStats> | null;
+    stats: VisibleStats | null;
     isFriend: boolean;
-  } = {
-    ...profileData,
-    stats: (statsData as PublicStats | null) ?? null,
-    isFriend,
-  };
-
-  // Filter stats based on visibility
-  if (userData.stats && !isFriend) {
-    const filteredStats: Partial<PublicStats> = {};
-    for (const [key, value] of Object.entries(userData.stats)) {
-      const visible = visibilityMap.get(key) ?? true; // Default to visible
-      if (visible) {
-        filteredStats[key as keyof PublicStats] =
-          value as PublicStats[keyof PublicStats];
-      }
-      // Don't add the key if not visible (better security - doesn't reveal which fields exist)
-    }
-    userData.stats = filteredStats;
-  }
+  } = { ...profileData, stats, isFriend };
 
   return successResponse(userData);
 }

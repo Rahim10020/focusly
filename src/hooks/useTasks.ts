@@ -21,8 +21,27 @@ import {
   mapTaskUpdateToDb,
   mapSubTaskToDbInsert,
 } from "@/lib/supabase/mappers";
+import { RecurrenceService } from "@/lib/domain/services/RecurrenceService";
+import { claimAccountStorage } from "@/lib/utils/accountStorage";
+import { createId } from "@/lib/utils/id";
 import { retryWithBackoff } from "@/lib/utils/retry";
 import { useAppToast } from "./useAppToast";
+
+/**
+ * Sends a task to the database. The `status` column comes with a migration:
+ * as long as it is not applied, the task is saved without it.
+ */
+async function writeTask(
+  payload: Record<string, any>,
+  write: (payload: Record<string, any>) => PromiseLike<{ error: any }>,
+) {
+  const result = await retryWithBackoff(async () => write(payload));
+  if (result.error?.code === "PGRST204" && "status" in payload) {
+    const { status: _status, ...withoutStatus } = payload;
+    return retryWithBackoff(async () => write(withoutStatus));
+  }
+  return result;
+}
 
 interface UseTasksReturn {
   // Tasks state
@@ -33,7 +52,8 @@ interface UseTasksReturn {
   lastAddedTaskId: string | null;
 
   // Task actions
-  addTask: (input: CreateTaskInput) => Promise<void>;
+  /** Resolves to the new task id, or null when it could not be saved */
+  addTask: (input: CreateTaskInput) => Promise<string | null>;
   updateTask: (taskId: string, updates: Partial<Task>) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
   toggleTask: (id: string) => Promise<void>;
@@ -55,7 +75,11 @@ interface UseTasksReturn {
   sortTasksByOrder: (tasksToSort: Task[]) => Task[];
 
   // Reorder & utilities
-  reorderTasks: (sourceId: string, targetId: string) => Promise<void>;
+  reorderTasks: (
+    sourceId: string,
+    targetId: string,
+    displayedIds?: string[],
+  ) => Promise<void>;
   categorized: CategorizedTasks;
   stats: TaskStats;
   getTaskById: (id: string) => Task | undefined;
@@ -88,9 +112,11 @@ export function useTasks(): UseTasksReturn {
   // A completed task can never stay selectable as active: a stale
   // ACTIVE_TASK id pointing to a completed (or missing) task is cleared.
   useEffect(() => {
+    if (session?.user?.id) claimAccountStorage(session.user.id);
+
     const localTasks = StorageService.getLocal<Task[]>("TASKS");
     const localActiveId = StorageService.getLocal<string>("ACTIVE_TASK");
-    if (localTasks) setTasks(localTasks);
+    setTasks(localTasks || []);
     if (localActiveId) {
       if (!localTasks && !session?.user?.id) {
         StorageService.removeLocal("ACTIVE_TASK");
@@ -106,6 +132,8 @@ export function useTasks(): UseTasksReturn {
       } else {
         setActiveTaskId(localActiveId);
       }
+    } else {
+      setActiveTaskId(null);
     }
 
     if (session?.user?.id) {
@@ -169,15 +197,59 @@ export function useTasks(): UseTasksReturn {
   }, [session?.user?.id]);
 
   /**
+   * Save a new task and its subtasks (guests only keep it on the device)
+   */
+  const saveNewTask = useCallback(
+    async (newTask: Task): Promise<boolean> => {
+      if (!session?.user?.id) return true;
+      const supabaseClient = getSupabaseClientOrNull();
+      if (!supabaseClient) return true;
+
+      try {
+        const { error } = await writeTask(
+          mapTaskToDbInsert(newTask, session.user.id),
+          (payload) =>
+            supabaseClient
+              .from("tasks")
+              .insert(payload as any)
+              .select(),
+        );
+        if (error) throw error;
+
+        // Persist subtask rows in the dedicated subtasks table
+        if (newTask.subTasks && newTask.subTasks.length > 0) {
+          const dbSubtasks = newTask.subTasks.map((st) =>
+            mapSubTaskToDbInsert(st, newTask.id),
+          );
+          const { error: subError } = await retryWithBackoff(async () => {
+            return supabaseClient.from("subtasks").insert(dbSubtasks as any);
+          });
+          if (subError) {
+            // Do not leave half of the task in the database
+            await supabaseClient
+              .from("tasks")
+              .delete()
+              .eq("id", newTask.id)
+              .eq("user_id", session.user.id);
+            throw subError;
+          }
+        }
+        return true;
+      } catch (err) {
+        console.error("Failed to save task:", err);
+        return false;
+      }
+    },
+    [session?.user?.id],
+  );
+
+  /**
    * Add a new task
    */
   const addTask = useCallback(
     async (input: CreateTaskInput) => {
       const createdAt = Date.now();
-      const id =
-        typeof crypto !== "undefined" && "randomUUID" in crypto
-          ? crypto.randomUUID()
-          : `${createdAt}-${Math.random().toString(36).slice(2, 10)}`;
+      const id = createId();
       const maxOrder =
         tasks.length > 0 ? Math.max(...tasks.map((t) => t.order || 0)) : 0;
 
@@ -197,10 +269,10 @@ export function useTasks(): UseTasksReturn {
         estimatedDuration: input.scheduling?.estimatedDuration,
         notes: input.notes,
         subTasks: (input.subTasks || []).map((subTask, index) => ({
-          id: `${createdAt}-${index}`,
+          id: createId(),
           title: subTask.title,
           completed: subTask.completed,
-          createdAt,
+          createdAt: createdAt + index,
         })),
         order: maxOrder + 1,
         subDomain: input.subDomain,
@@ -215,42 +287,41 @@ export function useTasks(): UseTasksReturn {
       setTasks((prev) => [...prev, newTask]);
       setLastAddedTaskId(newTask.id);
 
-      // Sync to Supabase if authenticated
-      if (session?.user?.id) {
-        try {
-          const supabaseClient = getSupabaseClientOrNull();
-          if (!supabaseClient) return;
-          const dbData = mapTaskToDbInsert(newTask, session.user.id);
-          const { error } = await retryWithBackoff(async () => {
-            return supabaseClient.from("tasks").insert(dbData as any).select();
-          });
-          if (error) {
-            console.error("Failed to save task (tasks insert):", error);
-            throw error;
-          }
+      const saved = await saveNewTask(newTask);
+      if (!saved) {
+        // Rollback the optimistic update
+        setTasks((prev) => prev.filter((t) => t.id !== newTask.id));
+        actionError("Failed to save task");
+        return null;
+      }
+      return newTask.id;
+    },
+    [tasks, saveNewTask, actionError],
+  );
 
-          // Persist subtask rows in the dedicated subtasks table
-          if (newTask.subTasks && newTask.subTasks.length > 0) {
-            const dbSubtasks = newTask.subTasks.map((st) =>
-              mapSubTaskToDbInsert(st, newTask.id),
-            );
-            const { error: subError } = await retryWithBackoff(async () => {
-              return supabaseClient.from("subtasks").insert(dbSubtasks as any);
-            });
-            if (subError) {
-              console.error("Failed to save task (subtasks insert):", subError);
-              throw subError;
-            }
-          }
-        } catch (err) {
-          console.error("Failed to save task:", err);
-          // Rollback the optimistic update
-          setTasks((prev) => prev.filter((t) => t.id !== newTask.id));
-          actionError("Failed to save task");
-        }
+  /**
+   * Create the next occurrence of a recurring task that was just completed
+   */
+  const addNextOccurrence = useCallback(
+    async (completedTask: Task) => {
+      const alreadyCreated = tasksRef.current.some(
+        (t) => t.parentRecurringTaskId === completedTask.id,
+      );
+      if (alreadyCreated) return;
+
+      const nextTask = RecurrenceService.generateNextOccurrence(completedTask);
+      if (!nextTask) return;
+
+      // Kept in the ref right away so that a double click adds a single one
+      tasksRef.current = [...tasksRef.current, nextTask];
+      setTasks((prev) => [...prev, nextTask]);
+
+      if (!(await saveNewTask(nextTask))) {
+        setTasks((prev) => prev.filter((t) => t.id !== nextTask.id));
+        actionError("Failed to create the next occurrence");
       }
     },
-    [tasks, session?.user?.id, actionError],
+    [saveNewTask, actionError],
   );
 
   /**
@@ -264,8 +335,6 @@ export function useTasks(): UseTasksReturn {
 
       // Keep `completed` and `status` in sync so list view (which filters
       // on `completed`) and board view (which groups by `status`) never diverge.
-      // The DB has no `status` column, so after a reload `status` is recomputed
-      // from `completed` — the in-memory state must match that.
       const normalizedUpdates: Partial<Task> = { ...updates };
       if (normalizedUpdates.completed !== undefined && normalizedUpdates.status === undefined) {
         if (normalizedUpdates.completed) {
@@ -294,10 +363,18 @@ export function useTasks(): UseTasksReturn {
         }
       }
 
+      const taskBefore = previousTasks.find((t) => t.id === taskId);
+      const isNewlyCompleted =
+        normalizedUpdates.completed === true && taskBefore?.completed === false;
+
       // Optimistic update
       setTasks((prev) =>
         prev.map((t) => (t.id === taskId ? { ...t, ...normalizedUpdates } : t)),
       );
+      if (normalizedUpdates.completed) {
+        // The timer must not keep counting for a finished task
+        setActiveTaskId((prev) => (prev === taskId ? null : prev));
+      }
 
       if (session?.user?.id) {
         try {
@@ -306,25 +383,34 @@ export function useTasks(): UseTasksReturn {
           // Mapper les propriétés vers le format de la base de données
           const dbUpdates = mapTaskUpdateToDb(normalizedUpdates);
 
-          const { error } = await retryWithBackoff(async () => {
-            return supabaseClient
+          const { error } = await writeTask(dbUpdates, (payload) =>
+            supabaseClient
               .from("tasks")
-              .update(dbUpdates)
+              .update(payload)
               .eq("id", taskId)
-              .eq("user_id", session.user.id);
-          });
+              .eq("user_id", session.user.id),
+          );
           if (error) {
             throw error;
           }
         } catch (err) {
           console.error("Failed to update task:", err);
-          // Rollback the optimistic update
-          setTasks(previousTasks);
+          // Rollback this task only: others may have changed meanwhile
+          if (taskBefore) {
+            setTasks((prev) =>
+              prev.map((t) => (t.id === taskId ? taskBefore : t)),
+            );
+          }
           actionError("Failed to update task");
+          return;
         }
       }
+
+      if (isNewlyCompleted && taskBefore.isRecurring) {
+        await addNextOccurrence({ ...taskBefore, ...normalizedUpdates });
+      }
     },
-    [session?.user?.id, actionError],
+    [session?.user?.id, actionError, addNextOccurrence],
   );
 
   /**
@@ -405,7 +491,7 @@ export function useTasks(): UseTasksReturn {
       if (!task) return;
 
       const newSubTask = {
-        id: Date.now().toString(),
+        id: createId(),
         title,
         completed: false,
         createdAt: Date.now(),
@@ -433,6 +519,18 @@ export function useTasks(): UseTasksReturn {
           }
         } catch (err) {
           console.error("Failed to add subtask:", err);
+          setTasks((prev) =>
+            prev.map((t) =>
+              t.id === taskId
+                ? {
+                    ...t,
+                    subTasks: (t.subTasks || []).filter(
+                      (st) => st.id !== newSubTask.id,
+                    ),
+                  }
+                : t,
+            ),
+          );
           actionError("Failed to add subtask");
         }
       }
@@ -542,10 +640,16 @@ export function useTasks(): UseTasksReturn {
    * Reorder tasks (drag & drop)
    */
   const reorderTasks = useCallback(
-    async (sourceId: string, targetId: string) => {
+    async (sourceId: string, targetId: string, displayedIds?: string[]) => {
       if (sourceId === targetId) return;
 
-      const sorted = TaskService.sortByOrder(tasks);
+      // Start from the order on screen, so that only the moved task changes
+      const position = new Map(displayedIds?.map((id, index) => [id, index]));
+      const sorted = TaskService.sortByOrder(tasks).sort(
+        (a, b) =>
+          (position.get(a.id) ?? Infinity) - (position.get(b.id) ?? Infinity) ||
+          0,
+      );
       const sourceIndex = sorted.findIndex((t) => t.id === sourceId);
       const targetIndex = sorted.findIndex((t) => t.id === targetId);
       if (sourceIndex < 0 || targetIndex < 0) return;
@@ -567,18 +671,16 @@ export function useTasks(): UseTasksReturn {
         try {
           const supabaseClient = getSupabaseClientOrNull();
           if (!supabaseClient) return;
-          // Batch update orders
-          for (const task of reordered) {
-            const { error } = await retryWithBackoff(async () => {
-              return supabaseClient
-                .from("tasks")
-                .update({ order: task.order })
-                .eq("id", task.id)
-                .eq("user_id", session.user.id);
+          const { data, error } = await retryWithBackoff(async () => {
+            return supabaseClient.rpc("bulk_update_task_order", {
+              p_user_id: session.user.id,
+              p_task_orders: reordered.map(({ id, order }) => ({ id, order })),
             });
-            if (error) {
-              throw error;
-            }
+          });
+          // This function reports its own failures in the answer
+          const failure = (data as { success?: boolean; error?: string }) || {};
+          if (error || failure.success === false) {
+            throw error || new Error(failure.error);
           }
         } catch (err) {
           console.error("Failed to reorder tasks:", err);

@@ -5,6 +5,7 @@ import { usePomodoro } from "@/hooks/usePomodoro";
 import { useSettings } from "@/hooks/useSettings";
 import { useSound } from "@/hooks/useSound";
 import { useNotificationsContext } from "@/components/providers/NotificationsProvider";
+import { showBrowserNotification } from "@/lib/utils/browserNotification";
 import { DateTimeService } from "@/lib/domain/services/DateTimeService";
 import TimerDisplay from "./TimerDisplay";
 import TimerControls from "./TimerControls";
@@ -51,8 +52,7 @@ export default function PomodoroTimer({
   const { settings } = useSettings();
   const { playWorkStart, playWorkPause, playWorkComplete, playBreakComplete } =
     useSound();
-  const { showNotification, permission, requestPermission } =
-    useNotificationsContext();
+  const { permission, requestPermission } = useNotificationsContext();
 
   const activeTasks = useMemo(
     () => tasks.filter((task) => !task.completed),
@@ -72,6 +72,7 @@ export default function PomodoroTimer({
 
   const {
     timeLeft,
+    totalTime,
     status,
     sessionType,
     completedCycles,
@@ -85,7 +86,7 @@ export default function PomodoroTimer({
     onSessionComplete,
     onWorkComplete: () => {
       playWorkComplete();
-      showNotification("Work session completed! 🎉", {
+      void showBrowserNotification("Work session completed! 🎉", {
         body: "Time for a break. Great job!",
       });
 
@@ -96,7 +97,7 @@ export default function PomodoroTimer({
     },
     onBreakComplete: () => {
       playBreakComplete();
-      showNotification("Break time over! ⏰", {
+      void showBrowserNotification("Break time over! ⏰", {
         body: "Ready to focus again?",
       });
     },
@@ -170,15 +171,7 @@ export default function PomodoroTimer({
     });
   }, [handleStart, pause, reset, skip, status, onTimerRefReady]);
 
-  const getTotalTime = () => {
-    if (sessionType === "work") return settings.workDuration;
-    const isLongBreak = completedCycles % settings.cyclesBeforeLongBreak === 0;
-    return isLongBreak
-      ? settings.longBreakDuration
-      : settings.shortBreakDuration;
-  };
-
-  const progress = DateTimeService.getProgress(timeLeft, getTotalTime());
+  const progress = DateTimeService.getProgress(timeLeft, totalTime);
 
   const activeTask = tasks.find((t) => t.id === activeTaskId);
 

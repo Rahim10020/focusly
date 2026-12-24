@@ -28,10 +28,26 @@ export const RateLimitTiers = {
 
 export type RateLimitTier = keyof typeof RateLimitTiers;
 
+const UUID_PATTERN =
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
 /**
- * Get client identifier from request (IP address or user ID)
+ * Get the signed-in user from the arguments left by the auth middleware
  */
-function getClientIdentifier(req: NextRequest): string {
+function getUserId(args: unknown[]): string | undefined {
+  const auth = args[0];
+  if (auth && typeof auth === "object" && "userId" in auth) {
+    return String(auth.userId);
+  }
+  return undefined;
+}
+
+/**
+ * Get the counter a request belongs to: one per user and per route, so that
+ * browsing does not use up the limit of another action. The IP address is only
+ * used without a user, because people on the same network share it.
+ */
+function getClientIdentifier(req: NextRequest, args: unknown[]): string {
   // Try to get IP from various headers
   const forwarded = req.headers.get("x-forwarded-for");
   const realIp = req.headers.get("x-real-ip");
@@ -44,7 +60,10 @@ function getClientIdentifier(req: NextRequest): string {
     realIp ||
     "unknown";
 
-  return ip;
+  const userId = getUserId(args);
+  const route = new URL(req.url).pathname.replace(UUID_PATTERN, ":id");
+
+  return `${userId ? `user:${userId}` : `ip:${ip}`}:${req.method}:${route}`;
 }
 
 /**
@@ -58,7 +77,7 @@ export function withRateLimit(tier: RateLimitTier = "standard"): ApiMiddleware {
       validatedData?: unknown,
       ...args: unknown[]
     ) => {
-      const identifier = getClientIdentifier(req);
+      const identifier = getClientIdentifier(req, args);
       const options = RateLimitTiers[tier];
 
       const result = await rateLimit(identifier, options);
@@ -120,7 +139,7 @@ export function withCustomRateLimit(options: {
       validatedData?: unknown,
       ...args: unknown[]
     ) => {
-      const identifier = getClientIdentifier(req);
+      const identifier = getClientIdentifier(req, args);
 
       const result = await rateLimit(identifier, options);
 

@@ -15,6 +15,7 @@ export {
   LONG_BREAK,
   POMODORO_CYCLES_FOR_LONG_BREAK,
   TIMER_DEFAULTS,
+  TIMER_LIMITS,
 } from "./pomodoro";
 
 // Storage

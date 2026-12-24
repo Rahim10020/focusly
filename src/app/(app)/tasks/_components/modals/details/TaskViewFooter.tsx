@@ -4,24 +4,26 @@ import { Task } from "@/types";
 interface TaskDetailsModalFooterProps {
   task: Task;
   onClose: () => void;
-  onSave: () => void;
-  onUpdate: (updates: Partial<Task>) => void;
+  /** Saves the form, along with the given extra changes */
+  onSave: (extra?: Partial<Task>) => void;
+  isValid: boolean;
 }
 
 export default function TaskDetailsModalFooter({
   task,
   onClose,
   onSave,
-  onUpdate,
+  isValid,
 }: TaskDetailsModalFooterProps) {
   return (
     <div className="sticky bottom-0 bg-card border-t border-border p-6 flex justify-between gap-3">
       <Button
         onClick={() => {
-          onUpdate({ completed: !task.completed });
+          onSave({ completed: !task.completed });
           onClose();
         }}
         variant="secondary"
+        disabled={!isValid}
       >
         {task.completed ? "Mark as Incomplete" : "Mark as Complete"}
       </Button>
@@ -31,6 +33,7 @@ export default function TaskDetailsModalFooter({
         </Button>
         <Button
           variant="primary"
+          disabled={!isValid}
           onClick={() => {
             onSave();
             onClose();

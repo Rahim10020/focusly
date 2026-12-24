@@ -95,6 +95,45 @@ describe("useTasks", () => {
     expect(result.current.tasks).toHaveLength(0);
   });
 
+  it("still saves tasks while the status column is missing", async () => {
+    mockInsert.mockResolvedValueOnce({
+      data: null,
+      error: { code: "PGRST204", message: "no status column" },
+    });
+    mockInsert.mockResolvedValue({ data: null, error: null });
+    const { result } = renderHook(() => useTasks());
+
+    await act(async () => {
+      await result.current.addTask({ title: "Test task" });
+    });
+
+    expect(result.current.tasks).toHaveLength(1);
+    expect(mockInsert.mock.calls.at(-1)?.[0]).not.toHaveProperty("status");
+  });
+
+  it("adds the next task when a recurring one is completed", async () => {
+    mockInsert.mockResolvedValue({ data: null, error: null });
+    mockUpdate.mockResolvedValue({ data: null, error: null });
+    const { result } = renderHook(() => useTasks());
+    let id: string | null = null;
+    await act(async () => {
+      id = await result.current.addTask({
+        title: "Arabic",
+        isRecurring: true,
+        recurrencePattern: "daily",
+        recurrenceInterval: 1,
+        dueDate: Date.now(),
+      });
+    });
+
+    await act(async () => {
+      await result.current.toggleTask(id!);
+    });
+
+    expect(result.current.tasks).toHaveLength(2);
+    expect(result.current.tasks.filter((t) => !t.completed)).toHaveLength(1);
+  });
+
   it("generates a stable id that is sent to the db insert", async () => {
     mockInsert.mockResolvedValue({ data: { id: "x" }, error: null });
     const { result } = renderHook(() => useTasks());

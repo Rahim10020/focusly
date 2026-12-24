@@ -16,8 +16,11 @@ import {
   withErrorHandling,
   withAuthRequired,
 } from "@/lib/api/middleware";
-import { CreateNotificationSchema } from "@/lib/api/schemas";
-import { successResponse, Errors } from "@/lib/api/utils/response";
+import {
+  CreateNotificationSchema,
+  MarkAllNotificationsReadSchema,
+} from "@/lib/api/schemas";
+import { successResponse } from "@/lib/api/utils/response";
 import { getUserSupabaseClient } from "@/lib/api/supabase";
 import type { AuthContext } from "@/lib/api/middleware/auth";
 import type { Json } from "@/lib/supabase/database.types";
@@ -142,12 +145,42 @@ async function postHandler(
   return successResponse(notification, { status: 201 });
 }
 
+/**
+ * Marks all the notifications of the authenticated user as read.
+ */
+async function putHandler(
+  _request: any,
+  _context: unknown,
+  _validatedData: unknown,
+  auth: AuthContext,
+) {
+  const { error } = await getUserSupabaseClient(auth)
+    .from("notifications")
+    .update({ read: true })
+    .eq("user_id", auth.userId)
+    .not("read", "is", true);
+
+  if (error) {
+    throw new Error("Failed to mark notifications as read");
+  }
+
+  return successResponse({ message: "Notifications marked as read" });
+}
+
 export const GET = compose(
   withErrorHandling(),
   withAuthRequired(),
   withLogging(),
   withRateLimit("generous"),
 )(getHandler);
+
+export const PUT = compose(
+  withErrorHandling(),
+  withValidation(MarkAllNotificationsReadSchema),
+  withAuthRequired(),
+  withLogging(),
+  withRateLimit("standard"),
+)(putHandler);
 
 export const POST = compose(
   withErrorHandling(),

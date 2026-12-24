@@ -164,7 +164,7 @@ export default function ProductivityHeatmap({
                           key={block.key}
                           className={`h-10 rounded ${getColor(cell.value, mobileMaxValue)} 
                             transition-transform hover:scale-102 hover:border z-10 cursor-pointer`}
-                          title={`${day} ${block.label}: ${DateTimeService.formatTime(cell.value)} (${cell.sessions} sessions)`}
+                          title={`${day} ${block.label}: ${DateTimeService.formatDuration(cell.value)} (${cell.sessions} sessions)`}
                         />
                       );
                     })}
@@ -231,7 +231,7 @@ export default function ProductivityHeatmap({
                         key={`${dayIndex}-${hour}`}
                         className={`h-4 rounded-sm ${getColor(cell?.value || 0, desktopMaxValue)} 
                           transition-transform hover:scale-125 hover:border z-10 cursor-pointer`}
-                        title={`${day} ${hour}h: ${DateTimeService.formatTime(cell?.value || 0)} (${cell?.sessions || 0} sessions)`}
+                        title={`${day} ${hour}h: ${DateTimeService.formatDuration(cell?.value || 0)} (${cell?.sessions || 0} sessions)`}
                       />
                     );
                   })}

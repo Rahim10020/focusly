@@ -37,7 +37,11 @@ export function mapDbTaskToTask(dbTask: Record<string, any>): Task {
     parentRecurringTaskId: dbTask.parent_recurring_task_id || undefined,
     title: dbTask.title,
     completed: dbTask.completed || false,
-    status: dbTask.status || (dbTask.completed ? "done" : "todo"),
+    status: dbTask.completed
+      ? "done"
+      : dbTask.status && dbTask.status !== "done"
+        ? dbTask.status
+        : "todo",
     createdAt: new Date(dbTask.created_at).getTime(),
     completedAt: dbTask.completed_at
       ? new Date(dbTask.completed_at).getTime()
@@ -79,6 +83,9 @@ export function mapDbSessionToSession(
     duration: dbSession.duration,
     type: (dbSession.type || "work") as "work" | "break",
     completed: dbSession.completed || false,
+    completedAt: dbSession.completed_at
+      ? new Date(dbSession.completed_at).getTime()
+      : undefined,
     taskId: dbSession.task_id,
   };
 }
@@ -95,6 +102,7 @@ export function mapTaskToDbInsert(
     user_id: userId,
     title: task.title,
     completed: task.completed,
+    status: task.status || (task.completed ? "done" : "todo"),
     created_at: new Date(task.createdAt).toISOString(),
     completed_at: task.completedAt
       ? new Date(task.completedAt).toISOString()
@@ -124,52 +132,46 @@ export function mapTaskToDbInsert(
 /**
  * Map application Task partial updates to database format
  * Convertit les données mises à jour depuis l'app vers le format Supabase
- * NOTE: `status` est une propriété calculée (non stockée dans la DB), on l'exclut
+ * NOTE: `completed` reste la source de vérité ; `status` garde "in-progress" et "cancelled"
  */
 export function mapTaskUpdateToDb(updates: Partial<Task>): Record<string, any> {
   const dbUpdates: Record<string, any> = {};
+  const toIso = (value: number | undefined) =>
+    value ? new Date(value).toISOString() : null;
 
+  // Champs obligatoires : une valeur absente est ignorée
   if (updates.title !== undefined) dbUpdates.title = updates.title;
   if (updates.completed !== undefined) dbUpdates.completed = updates.completed;
-  // NOTE: La colonne "status" n'existe pas dans la table tasks - on l'exclut volontairement
-  // status est calculé à la lecture : status = completed ? "done" : "todo"
-  if (updates.completedAt !== undefined) {
-    dbUpdates.completed_at = updates.completedAt
-      ? new Date(updates.completedAt).toISOString()
-      : null;
-  }
-  if (updates.failedAt !== undefined) {
-    dbUpdates.failed_at = updates.failedAt
-      ? new Date(updates.failedAt).toISOString()
-      : null;
-  }
+  if (updates.status !== undefined) dbUpdates.status = updates.status;
   if (updates.pomodoroCount !== undefined)
     dbUpdates.pomodoro_count = updates.pomodoroCount;
-  if (updates.priority !== undefined) dbUpdates.priority = updates.priority;
-  if (updates.tags !== undefined) dbUpdates.tags = updates.tags;
-  if (updates.dueDate !== undefined) {
-    dbUpdates.due_date = updates.dueDate
-      ? new Date(updates.dueDate).toISOString()
-      : null;
-  }
-  if (updates.startDate !== undefined) {
-    dbUpdates.start_date = updates.startDate
-      ? new Date(updates.startDate).toISOString()
-      : null;
-  }
-  if (updates.startTime !== undefined) dbUpdates.start_time = updates.startTime;
-  if (updates.endTime !== undefined) dbUpdates.end_time = updates.endTime;
-  if (updates.estimatedDuration !== undefined)
-    dbUpdates.estimated_duration = updates.estimatedDuration;
-  if (updates.notes !== undefined) dbUpdates.notes = updates.notes;
   if (updates.order !== undefined) dbUpdates.order = updates.order;
-  if (updates.subDomain !== undefined) dbUpdates.sub_domain = updates.subDomain;
   if (updates.version !== undefined) dbUpdates.version = updates.version;
-  if (updates.isRecurring !== undefined) dbUpdates.is_recurring = updates.isRecurring;
-  if (updates.recurrencePattern !== undefined) dbUpdates.recurrence_pattern = updates.recurrencePattern;
-  if (updates.recurrenceInterval !== undefined) dbUpdates.recurrence_interval = updates.recurrenceInterval;
-  if (updates.recurrenceDaysOfWeek !== undefined) dbUpdates.recurrence_days_of_week = updates.recurrenceDaysOfWeek;
-  if (updates.recurrenceEndDate !== undefined) dbUpdates.recurrence_end_date = updates.recurrenceEndDate;
+
+  // Champs facultatifs : une clé présente mais vide efface la valeur en base
+  if ("completedAt" in updates)
+    dbUpdates.completed_at = toIso(updates.completedAt);
+  if ("failedAt" in updates) dbUpdates.failed_at = toIso(updates.failedAt);
+  if ("priority" in updates) dbUpdates.priority = updates.priority ?? null;
+  if ("tags" in updates) dbUpdates.tags = updates.tags ?? [];
+  if ("dueDate" in updates) dbUpdates.due_date = toIso(updates.dueDate);
+  if ("startDate" in updates) dbUpdates.start_date = toIso(updates.startDate);
+  if ("startTime" in updates) dbUpdates.start_time = updates.startTime ?? null;
+  if ("endTime" in updates) dbUpdates.end_time = updates.endTime ?? null;
+  if ("estimatedDuration" in updates)
+    dbUpdates.estimated_duration = updates.estimatedDuration ?? null;
+  if ("notes" in updates) dbUpdates.notes = updates.notes ?? null;
+  if ("subDomain" in updates) dbUpdates.sub_domain = updates.subDomain ?? null;
+  if ("isRecurring" in updates)
+    dbUpdates.is_recurring = updates.isRecurring ?? false;
+  if ("recurrencePattern" in updates)
+    dbUpdates.recurrence_pattern = updates.recurrencePattern ?? null;
+  if ("recurrenceInterval" in updates)
+    dbUpdates.recurrence_interval = updates.recurrenceInterval ?? 1;
+  if ("recurrenceDaysOfWeek" in updates)
+    dbUpdates.recurrence_days_of_week = updates.recurrenceDaysOfWeek ?? null;
+  if ("recurrenceEndDate" in updates)
+    dbUpdates.recurrence_end_date = updates.recurrenceEndDate ?? null;
 
   return dbUpdates;
 }
@@ -182,8 +184,10 @@ export function mapSubTaskToDbInsert(
   taskId: string,
 ): Record<string, any> {
   return {
+    id: subTask.id,
     task_id: taskId,
     title: subTask.title,
+    created_at: new Date(subTask.createdAt).toISOString(),
     completed: subTask.completed || false,
     completed_at: subTask.completedAt
       ? new Date(subTask.completedAt).toISOString()
@@ -199,11 +203,15 @@ export function mapSessionToDbInsert(
   userId: string,
 ): Record<string, any> {
   return {
+    id: session.id,
     user_id: userId,
     task_id: session.taskId,
     duration: session.duration,
     type: session.type,
     completed: session.completed,
     started_at: new Date(session.startedAt).toISOString(),
+    completed_at: session.completedAt
+      ? new Date(session.completedAt).toISOString()
+      : null,
   };
 }

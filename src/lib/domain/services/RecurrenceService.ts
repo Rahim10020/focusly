@@ -3,91 +3,91 @@
  * Generates next occurrences based on recurrence patterns.
  */
 
+import { addDays, addMonths, addWeeks, differenceInCalendarDays, endOfDay } from 'date-fns';
 import { Task } from '@/types';
+import { createId } from '@/lib/utils/id';
+import { DateTimeService } from './DateTimeService';
+
+/** Garde-fou : une tâche quotidienne oubliée pendant dix ans */
+const MAX_STEPS = 3650;
 
 export class RecurrenceService {
     /**
-     * Génère la prochaine occurrence d'une tâche récurrente
-     * @param task - The task to generate next occurrence from
-     * @returns Next task occurrence or null if recurrence ended
+     * Construit la prochaine occurrence d'une tâche récurrente que l'on vient
+     * de valider. La date obtenue est toujours après aujourd'hui, même si la
+     * tâche était en retard.
+     * @returns La nouvelle tâche, ou null si la récurrence est terminée
      */
-    static generateNextOccurrence(task: Task): Omit<Task, 'id'> | null {
+    static generateNextOccurrence(task: Task, now: Date = new Date()): Task | null {
         if (!task.isRecurring) return null;
 
-        const taskWithoutId = Object.fromEntries(
-            Object.entries(task).filter(([key]) => key !== 'id')
-        ) as Omit<Task, 'id'>;
-        const nextTask: Omit<Task, 'id'> = {
-            ...taskWithoutId,
+        const baseDate = new Date(task.dueDate || task.startDate || now);
+        const today = endOfDay(now);
+        let step = 1;
+        let nextDate = this.getOccurrenceDate(task, baseDate, step);
+        while (nextDate <= today && step < MAX_STEPS) {
+            step++;
+            nextDate = this.getOccurrenceDate(task, baseDate, step);
+        }
+
+        const lastDay = DateTimeService.parseDateInput(task.recurrenceEndDate, 'end');
+        if (nextDate <= today || (lastDay && nextDate.getTime() > lastDay)) return null;
+
+        const createdAt = Date.now();
+        const daysAhead = differenceInCalendarDays(nextDate, baseDate);
+        return {
+            ...task,
+            id: createId(),
+            completed: false,
+            completedAt: undefined,
+            failedAt: undefined,
+            status: 'todo',
+            createdAt,
+            pomodoroCount: 0,
+            version: undefined,
+            // Le début garde le même écart avec l'échéance
+            startDate: task.startDate
+                ? addDays(new Date(task.startDate), daysAhead).getTime()
+                : undefined,
+            // Sans aucune date, l'échéance porte la répétition
+            dueDate: task.dueDate || !task.startDate
+                ? endOfDay(nextDate).getTime()
+                : undefined,
+            subTasks: (task.subTasks || []).map((subTask, index) => ({
+                id: createId(),
+                title: subTask.title,
+                completed: false,
+                createdAt: createdAt + index,
+            })),
             parentRecurringTaskId: task.id,
         };
-        nextTask.completed = false;
-        nextTask.completedAt = undefined;
-        nextTask.status = 'todo';
-
-        // Calculer la prochaine date
-        const baseDate = task.dueDate || task.startDate || Date.now();
-        const currentDate = new Date(baseDate);
-        const nextDate = new Date(currentDate);
-
-        switch (task.recurrencePattern) {
-            case 'daily':
-                nextDate.setDate(nextDate.getDate() + (task.recurrenceInterval || 1));
-                break;
-
-            case 'weekly':
-                nextDate.setDate(nextDate.getDate() + (7 * (task.recurrenceInterval || 1)));
-                break;
-
-            case 'monthly':
-                nextDate.setMonth(nextDate.getMonth() + (task.recurrenceInterval || 1));
-                break;
-
-            case 'custom':
-                if (task.recurrenceDaysOfWeek && task.recurrenceDaysOfWeek.length > 0) {
-                    // Trouver le prochain jour qui correspond
-                    nextDate.setDate(nextDate.getDate() + 1);
-                    let attempts = 0;
-                    while (!task.recurrenceDaysOfWeek.includes(nextDate.getDay()) && attempts < 7) {
-                        nextDate.setDate(nextDate.getDate() + 1);
-                        attempts++;
-                    }
-                }
-                break;
-        }
-
-        // Vérifier si on a dépassé la date de fin
-        if (task.recurrenceEndDate && nextDate > new Date(task.recurrenceEndDate)) {
-            return null;
-        }
-
-        // Mettre à jour les dates
-        if (task.startDate) {
-            nextTask.startDate = nextDate.getTime();
-        }
-        if (task.dueDate) {
-            nextTask.dueDate = nextDate.getTime();
-        }
-
-        return nextTask;
     }
 
     /**
-     * Vérifie si une tâche récurrente doit générer une nouvelle occurrence
-     * @param task - The task to check
-     * @returns True if next occurrence should be generated
+     * Date de la n-ième répétition après la date de base.
      */
-    static shouldGenerateNext(task: Task): boolean {
-        if (!task.isRecurring || !task.completed) return false;
+    private static getOccurrenceDate(task: Task, baseDate: Date, step: number): Date {
+        const amount = step * (task.recurrenceInterval || 1);
 
-        // Si une date de fin est définie, vérifier qu'on ne l'a pas dépassée
-        if (task.recurrenceEndDate) {
-            const endDate = new Date(task.recurrenceEndDate);
-            const now = new Date();
-            if (now > endDate) return false;
+        switch (task.recurrencePattern) {
+            case 'weekly':
+                return addWeeks(baseDate, amount);
+            case 'monthly':
+                // Calculé depuis la base : le 31 revient au 31 dès que le mois le permet
+                return addMonths(baseDate, amount);
+            case 'custom': {
+                const days = task.recurrenceDaysOfWeek || [];
+                if (days.length === 0) return addDays(baseDate, step);
+                let date = baseDate;
+                for (let found = 0; found < step; ) {
+                    date = addDays(date, 1);
+                    if (days.includes(date.getDay())) found++;
+                }
+                return date;
+            }
+            default:
+                return addDays(baseDate, amount);
         }
-
-        return true;
     }
 
     /**

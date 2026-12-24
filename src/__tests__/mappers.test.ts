@@ -3,6 +3,7 @@ import {
   mapDbTaskToTask,
   mapTaskToDbInsert,
   mapTaskUpdateToDb,
+  mapSessionToDbInsert,
   mapSubTaskToDbInsert,
 } from "@/lib/supabase/mappers";
 import type { Task } from "@/types";
@@ -139,12 +140,54 @@ describe("mappers", () => {
     expect(db.tags).toEqual(["personal"]);
   });
 
-  it("should exclude status from db updates", () => {
-    const updates: Partial<Task> = {
-      status: "done" as Task["status"],
-    };
+  it("should save the status chosen on the board", () => {
+    const updates: Partial<Task> = { status: "in-progress" };
 
-    const db = mapTaskUpdateToDb(updates);
-    expect(db.status).toBeUndefined();
+    expect(mapTaskUpdateToDb(updates).status).toBe("in-progress");
+  });
+
+  it("should clear the fields emptied by the user", () => {
+    const db = mapTaskUpdateToDb({
+      dueDate: undefined,
+      priority: undefined,
+      notes: undefined,
+    });
+
+    expect(db).toMatchObject({ due_date: null, priority: null, notes: null });
+  });
+
+  it("should leave out the fields that were not touched", () => {
+    expect(mapTaskUpdateToDb({ title: "New" })).toEqual({ title: "New" });
+  });
+
+  it("should clear the completion date when a task is reopened", () => {
+    const db = mapTaskUpdateToDb({ completed: false, completedAt: undefined });
+
+    expect(db.completed_at).toBeNull();
+  });
+
+  it("should send the end of a session", () => {
+    const db = mapSessionToDbInsert(
+      {
+        id: "s1",
+        type: "work",
+        duration: 1500,
+        completed: true,
+        startedAt: Date.parse("2026-01-02T10:00:00Z"),
+        completedAt: Date.parse("2026-01-02T10:25:00Z"),
+      },
+      "u1",
+    );
+
+    expect(db.completed_at).toBe("2026-01-02T10:25:00.000Z");
+  });
+
+  it("should keep the id of a new subtask", () => {
+    const db = mapSubTaskToDbInsert(
+      { id: "sub-1", title: "Step", completed: false, createdAt: 0 },
+      "t1",
+    );
+
+    expect(db.id).toBe("sub-1");
   });
 });

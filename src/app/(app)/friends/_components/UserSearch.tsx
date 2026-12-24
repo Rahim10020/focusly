@@ -14,9 +14,6 @@ interface UserSearchResult {
   id: string;
   username: string | null;
   avatar_url?: string | null;
-  stats?: {
-    completed_tasks: number;
-  };
 }
 
 interface UserSearchProps {
@@ -78,9 +75,6 @@ export function UserSearch({
                     <div>
                       <p className="font-medium">
                         {user.username || "Anonymous User"}
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        {user.stats?.completed_tasks || 0} tasks completed
                       </p>
                     </div>
                   </div>

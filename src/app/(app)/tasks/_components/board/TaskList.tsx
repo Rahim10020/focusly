@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, memo, useEffect } from "react";
+import { useState, memo, useEffect, useRef } from "react";
 import { Task, Tag } from "@/types";
 import { DateTimeService } from "@/lib/domain/services/DateTimeService";
 import Button from "@/components/ui/Button";
@@ -37,7 +37,7 @@ interface TaskListProps {
 type TabType = "today" | "tomorrow" | "others" | "completed";
 
 /** Available sort types for task ordering */
-type SortType = "default" | "alphabetical" | "createdAt" | "priority";
+type SortType = "default" | "manual" | "alphabetical" | "createdAt" | "priority";
 
 function TaskList({
   tasks,
@@ -65,11 +65,14 @@ function TaskList({
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
-  // Highlight a freshly created task and switch to the tab that contains it
+  // Highlight a freshly created task and switch once to the tab that contains
+  // it: later changes in the list must not move the user to another tab
+  const shownTaskIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!lastAddedTaskId) return;
+    if (!lastAddedTaskId || shownTaskIdRef.current === lastAddedTaskId) return;
     const added = tasks.find((task) => task.id === lastAddedTaskId);
     if (!added || added.completed) return;
+    shownTaskIdRef.current = lastAddedTaskId;
 
     if (added.dueDate && DateTimeService.isToday(added.dueDate)) {
       setActiveTab("today");
@@ -80,7 +83,9 @@ function TaskList({
     }
   }, [lastAddedTaskId, tasks]);
 
-  const activeTasks = tasks.filter((task) => !task.completed);
+  const activeTasks = tasks.filter(
+    (task) => !task.completed && task.status !== "cancelled",
+  );
 
   const todayTasks = sortTasks(
     activeTasks.filter(

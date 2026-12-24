@@ -32,7 +32,8 @@ import { DateTimeService } from "@/lib/domain";
 interface CalendarViewProps {
   tasks: Task[];
   onTaskClick?: (task: Task) => void;
-  onCreateTask?: (taskData: Partial<Task>) => Promise<void>;
+  /** Resolves to false when the task could not be saved */
+  onCreateTask?: (title: string, date: Date) => Promise<boolean>;
 }
 
 export default function CalendarView({
@@ -59,6 +60,7 @@ export default function CalendarView({
     const map = new Map<string, Task[]>();
 
     tasks.forEach((task) => {
+      if (task.status === "cancelled") return;
       if (task.startDate) {
         const dateKey = format(new Date(task.startDate), "yyyy-MM-dd");
         if (!map.has(dateKey)) {
@@ -91,10 +93,14 @@ export default function CalendarView({
 
   const handleDateClick = (date: Date) => {
     setSelectedDate(date);
-    if (onCreateTask) {
-      setQuickAddDate(date);
-      setShowQuickAdd(true);
-    }
+    // A day with tasks shows them first; adding is one click away beside them
+    if (getTasksForDate(date).length === 0) openQuickAdd(date);
+  };
+
+  const openQuickAdd = (date: Date) => {
+    if (!onCreateTask) return;
+    setQuickAddDate(date);
+    setShowQuickAdd(true);
   };
 
   const handleQuickAddTask = async () => {
@@ -102,13 +108,12 @@ export default function CalendarView({
 
     setCreating(true);
     try {
-      await onCreateTask({
-        title: newTaskTitle,
-        startDate: quickAddDate.getTime(),
-        dueDate: quickAddDate.getTime(),
-      });
-      setNewTaskTitle("");
-      setShowQuickAdd(false);
+      const created = await onCreateTask(newTaskTitle.trim(), quickAddDate);
+      // On failure the error is shown and the title stays in the field
+      if (created) {
+        setNewTaskTitle("");
+        setShowQuickAdd(false);
+      }
     } catch (error) {
       console.error("Error creating task:", error);
       actionError(error, "Failed to create task.");
@@ -268,6 +273,15 @@ export default function CalendarView({
                       </button>
                     ))}
                   </div>
+                )}
+                {onCreateTask && (
+                  <Button
+                    size="sm"
+                    className="mt-4"
+                    onClick={() => openQuickAdd(selectedDate)}
+                  >
+                    Add Task
+                  </Button>
                 )}
               </>
             )}

@@ -1,38 +1,24 @@
 /**
- * @fileoverview Refactored Achievements Hook
- * Consolidates useAchievements, useAchievementStorage, useAchievementActions, and useAchievementDefinitions into a single hook.
+ * @fileoverview Achievements hook.
+ * Loads the unlocked achievements of the account, measures the progress of the
+ * others and unlocks those that reach their target.
  */
 
-import { useState, useEffect, useCallback, Dispatch, SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSession } from '@/hooks/useAuth';
-import { Achievement } from '@/types';
+import { Achievement, PomodoroSession, Task } from '@/types';
 import { retryWithBackoff } from '@/lib/utils/retry';
 import { getSupabaseClientOrNull } from '@/lib/supabase/client';
-import { useLocalStorage } from './useLocalStorage';
-import { STORAGE_KEYS } from '@/constants';
-
-/**
- * Achievement stats input type
- */
-export interface AchievementStats {
-  totalSessions: number;
-  completedTasks: number;
-  streak: number;
-  todayFocusMinutes: number;
-}
+import {
+  StatsService,
+  type AchievementStats,
+} from '@/lib/domain/services/StatsService';
+import { StorageService } from '@/lib/domain/services/StorageService';
 
 /**
  * Achievement definition without runtime properties
  */
 export type AchievementDefinition = Omit<Achievement, 'unlockedAt' | 'progress'>;
-
-/**
- * Achievement check result
- */
-export interface AchievementCheckResult {
-  shouldUnlock: boolean;
-  currentProgress: number;
-}
 
 /**
  * Predefined achievement definitions with targets and metadata.
@@ -204,368 +190,196 @@ export const ACHIEVEMENT_DEFINITIONS: AchievementDefinition[] = [
 ];
 
 /**
- * Check achievement progress based on stats
+ * Current progress of an achievement, to compare with its target
  */
-function checkAchievementProgress(
-  achievementId: string,
-  stats: AchievementStats
-): AchievementCheckResult {
+function getProgress(achievementId: string, stats: AchievementStats): number {
   switch (achievementId) {
     case 'first_task':
-      return { shouldUnlock: stats.completedTasks >= 1, currentProgress: stats.completedTasks };
-    case 'first_pomodoro':
-      return { shouldUnlock: stats.totalSessions >= 1, currentProgress: stats.totalSessions };
-    case 'pomodoro_10':
-      return { shouldUnlock: stats.totalSessions >= 10, currentProgress: stats.totalSessions };
-    case 'pomodoro_50':
-      return { shouldUnlock: stats.totalSessions >= 50, currentProgress: stats.totalSessions };
-    case 'pomodoro_100':
-      return { shouldUnlock: stats.totalSessions >= 100, currentProgress: stats.totalSessions };
-    case 'pomodoro_500':
-      return { shouldUnlock: stats.totalSessions >= 500, currentProgress: stats.totalSessions };
     case 'tasks_10':
-      return { shouldUnlock: stats.completedTasks >= 10, currentProgress: stats.completedTasks };
     case 'tasks_50':
-      return { shouldUnlock: stats.completedTasks >= 50, currentProgress: stats.completedTasks };
     case 'tasks_200':
-      return { shouldUnlock: stats.completedTasks >= 200, currentProgress: stats.completedTasks };
+      return stats.completedTasks;
+    case 'first_pomodoro':
+    case 'pomodoro_10':
+    case 'pomodoro_50':
+    case 'pomodoro_100':
+    case 'pomodoro_500':
+      return stats.totalSessions;
     case 'streak_3':
-      return { shouldUnlock: stats.streak >= 3, currentProgress: stats.streak };
     case 'streak_7':
-      return { shouldUnlock: stats.streak >= 7, currentProgress: stats.streak };
     case 'streak_30':
-      return { shouldUnlock: stats.streak >= 30, currentProgress: stats.streak };
     case 'streak_100':
-      return { shouldUnlock: stats.streak >= 100, currentProgress: stats.streak };
+      return stats.streak;
     case 'focus_time_60':
-      return { shouldUnlock: stats.todayFocusMinutes >= 60, currentProgress: stats.todayFocusMinutes };
     case 'focus_time_240':
-      return { shouldUnlock: stats.todayFocusMinutes >= 240, currentProgress: stats.todayFocusMinutes };
     case 'focus_time_480':
-      return { shouldUnlock: stats.todayFocusMinutes >= 480, currentProgress: stats.todayFocusMinutes };
+      return stats.todayFocusMinutes;
+    case 'daily_tasks_20':
+      return stats.todayCompletedTasks;
+    case 'monthly_sessions_100':
+      return stats.monthSessions;
+    case 'early_bird':
+      return stats.earlySessions;
+    case 'night_owl':
+      return stats.lateSessions;
     default:
-      return { shouldUnlock: false, currentProgress: 0 };
+      return 0;
   }
 }
 
-/**
- * Check time-based achievements (early bird, night owl)
- */
-function checkTimeBasedAchievement(
-  achievementId: string,
-  hour: number
-): boolean {
-  if (achievementId === 'early_bird') {
-    return hour < 9;
-  }
-  if (achievementId === 'night_owl') {
-    return hour >= 22;
-  }
-  return false;
+/** Unlock date of each unlocked achievement */
+type UnlockedAchievements = Record<string, number>;
+
+interface UseAchievementsProps {
+  sessions: PomodoroSession[];
+  tasks: Task[];
 }
 
-/**
- * Initialize achievement stats from achievements
- */
-function initAchievementStats(achievements?: Achievement[]): AchievementStats {
-  if (!achievements) {
-    return { totalSessions: 0, completedTasks: 0, streak: 0, todayFocusMinutes: 0 };
-  }
-
-  return {
-    totalSessions: achievements.find(a => a.id === 'pomodoro_500')?.progress || 0,
-    completedTasks: achievements.find(a => a.id === 'tasks_200')?.progress || 0,
-    streak: achievements.find(a => a.id === 'streak_100')?.progress || 0,
-    todayFocusMinutes: achievements.find(a => a.id === 'focus_time_480')?.progress || 0,
-  };
-}
-
-/**
- * Return type for unified achievements hook
- */
 export interface UseAchievementsReturn {
   achievements: Achievement[];
-  notifiedAchievements: string[];
-  stats: AchievementStats;
-  isLoaded: boolean;
-  checkAchievements: (stats: AchievementStats) => void;
-  checkTimeBasedAchievements: (hour: number) => void;
-  resetAchievements: () => Promise<void>;
-  resetAchievement: (id: string) => Promise<void>;
-  newlyUnlocked: Achievement[];
-  clearNewlyUnlocked: () => void;
   unlockedAchievements: Achievement[];
   lockedAchievements: Achievement[];
+  /** Achievement to announce now: they come one at a time */
+  announcedAchievement: Achievement | undefined;
+  dismissAnnouncement: () => void;
 }
 
 /**
- * Unified Achievements Hook
- * Consolidates useAchievements, useAchievementStorage, useAchievementActions, and definitions
- * Manages all achievement-related logic in a single hook.
+ * Unified achievements hook.
+ * Nothing is unlocked or announced before the account's own achievements are
+ * loaded, so that one already won never shows up again.
  */
-export function useAchievements(): UseAchievementsReturn {
+export function useAchievements({
+  sessions,
+  tasks,
+}: UseAchievementsProps): UseAchievementsReturn {
   const { data: session } = useSession();
-
-  // Storage: Handle both local and Supabase
-  const [localAchievements, setLocalAchievements] = useLocalStorage<Achievement[]>(
-    STORAGE_KEYS.ACHIEVEMENTS,
-    ACHIEVEMENT_DEFINITIONS.map((def) => ({ ...def, progress: 0 })),
-  );
-  const [dbAchievements, setDbAchievements] = useState<Achievement[]>(
-    ACHIEVEMENT_DEFINITIONS.map((def) => ({ ...def, progress: 0 })),
-  );
-  const [loading, setLoading] = useState(false);
-
-  // State
-  const [notifiedAchievements, setNotifiedAchievements] = useState<string[]>([]);
-  const [stats, setStats] = useState<AchievementStats>(initAchievementStats());
-  const [isLoaded, setIsLoaded] = useState(false);
-  const [newlyUnlocked, setNewlyUnlocked] = useState<Achievement[]>([]);
-
   const userId = session?.user?.id;
-  const isAuthenticated = !!userId;
-  const achievements = isAuthenticated ? dbAchievements : localAchievements;
-  const setAchievements = isAuthenticated ? setDbAchievements : setLocalAchievements;
 
-  /**
-   * Load achievements from Supabase (if authenticated)
-   */
-  const loadAchievements = useCallback(async () => {
-    if (!userId) return;
+  // null until the account's achievements are loaded
+  const [unlocked, setUnlocked] = useState<UnlockedAchievements | null>(null);
+  const [announcements, setAnnouncements] = useState<string[]>([]);
+
+  const stats = useMemo(
+    () => StatsService.getAchievementStats(sessions, tasks),
+    [sessions, tasks],
+  );
+
+  useEffect(() => {
+    setUnlocked(null);
     const supabaseClient = getSupabaseClientOrNull();
-    if (!supabaseClient) return;
+    if (!userId || !supabaseClient) return;
 
-    setLoading(true);
-    try {
-      const { data, error } = await retryWithBackoff(async () => {
-        return supabaseClient
-          .from('achievements')
-          .select('*')
-          .eq('user_id', userId);
-      });
-
-      if (error) throw error;
-      if (data) {
-        const achievementData = data as {
-          achievement_id: string;
-          unlocked_at: string;
-        }[];
-
-        const formattedAchievements = ACHIEVEMENT_DEFINITIONS.map((def) => {
-          const dbAchievement = achievementData.find(
-            (a) => a.achievement_id === def.id,
-          );
-          return {
-            ...def,
-            progress: 0,
-            unlockedAt: dbAchievement
-              ? new Date(dbAchievement.unlocked_at).getTime()
-              : undefined,
-          };
-        });
-
-        setDbAchievements(formattedAchievements);
+    let isCurrent = true;
+    const loadUnlocked = async () => {
+      try {
+        const { data, error } = await retryWithBackoff(async () =>
+          supabaseClient
+            .from('achievements')
+            .select('achievement_id, unlocked_at')
+            .eq('user_id', userId),
+        );
+        if (error) throw error;
+        if (!isCurrent) return;
+        setUnlocked(
+          Object.fromEntries(
+            (data ?? []).map((row) => [
+              row.achievement_id,
+              new Date(row.unlocked_at ?? Date.now()).getTime(),
+            ]),
+          ),
+        );
+      } catch (error) {
+        console.error('Error loading achievements:', error);
       }
-    } catch (error) {
-      console.error('Error loading achievements:', error);
-    } finally {
-      setLoading(false);
-    }
+    };
+    void loadUnlocked();
+
+    return () => {
+      isCurrent = false;
+    };
   }, [userId]);
 
-  /**
-   * Initialize achievements on mount and load from Supabase
-   */
-  useEffect(() => {
-    const initData = async () => {
-      await loadAchievements();
-      const stored = localStorage.getItem(STORAGE_KEYS.NOTIFIED_ACHIEVEMENTS);
-      setNotifiedAchievements(stored ? JSON.parse(stored) : []);
-      setIsLoaded(true);
-    };
-    initData();
-  }, [session, loadAchievements]);
+  const saveUnlocked = useCallback(
+    async (achievementIds: string[]) => {
+      const supabaseClient = getSupabaseClientOrNull();
+      if (!userId || !supabaseClient) return;
 
-  /**
-   * Update stats when achievements change
-   */
-  useEffect(() => {
-    setStats(initAchievementStats(achievements));
-  }, [achievements]);
-
-  /**
-   * Persist notified achievements to localStorage
-   */
-  useEffect(() => {
-    localStorage.setItem(
-      STORAGE_KEYS.NOTIFIED_ACHIEVEMENTS,
-      JSON.stringify(notifiedAchievements),
-    );
-  }, [notifiedAchievements]);
-
-  /**
-   * Save achievement to Supabase
-   */
-  const saveAchievementToDB = useCallback(async (achievementId: string) => {
-    if (!userId) return;
-    const supabaseClient = getSupabaseClientOrNull();
-    if (!supabaseClient) return;
-
-    try {
-      await retryWithBackoff(async () => {
-        return supabaseClient
-          .from('achievements')
-          .upsert(
-            {
+      const unlockedAt = new Date().toISOString();
+      try {
+        const { error } = await retryWithBackoff(async () =>
+          supabaseClient.from('achievements').upsert(
+            achievementIds.map((achievementId) => ({
               user_id: userId,
               achievement_id: achievementId,
-              unlocked_at: new Date().toISOString(),
-            },
-            { onConflict: 'user_id,achievement_id' }
-          );
-      });
-    } catch (error) {
-      console.error('Error saving achievement to DB:', error);
-    }
-  }, [userId]);
-
-  /**
-   * Check and unlock achievements based on stats
-   */
-  const checkAchievements = useCallback(
-    (statsToCheck: AchievementStats) => {
-      setAchievements((prevAchievements) => {
-        const newlyUnlockedList: Achievement[] = [];
-
-        const updated = prevAchievements.map((achievement) => {
-          if (achievement.unlockedAt) return achievement;
-
-          const { shouldUnlock, currentProgress } = checkAchievementProgress(
-            achievement.id,
-            statsToCheck
-          );
-
-          if (shouldUnlock && !notifiedAchievements.includes(achievement.id)) {
-            const unlockedAchievement = {
-              ...achievement,
-              unlockedAt: Date.now(),
-              progress: achievement.target,
-            };
-            newlyUnlockedList.push(unlockedAchievement);
-            saveAchievementToDB(achievement.id);
-            return unlockedAchievement;
-          }
-
-          return { ...achievement, progress: currentProgress };
-        });
-
-        if (newlyUnlockedList.length > 0) {
-          const toNotify = newlyUnlockedList.filter(
-            (a) => !notifiedAchievements.includes(a.id)
-          );
-          if (toNotify.length > 0) {
-            setNewlyUnlocked((prev) => [...prev, ...toNotify]);
-            setNotifiedAchievements((prev) => [...prev, ...toNotify.map((a) => a.id)]);
-          }
-        }
-
-        return updated;
-      });
+              unlocked_at: unlockedAt,
+            })),
+            // Keep the date of an achievement won on another device
+            { onConflict: 'user_id,achievement_id', ignoreDuplicates: true },
+          ),
+        );
+        if (error) throw error;
+      } catch (error) {
+        // Still reached at the next visit, so it will be saved then
+        console.error('Error saving achievements:', error);
+      }
     },
-    [notifiedAchievements, saveAchievementToDB, setAchievements]
+    [userId],
   );
 
-  /**
-   * Check time-based achievements
-   */
-  const checkTimeBasedAchievements = useCallback(
-    (hour: number) => {
-      setAchievements((prevAchievements) => {
-        const newlyUnlockedList: Achievement[] = [];
+  useEffect(() => {
+    if (!unlocked) return;
 
-        const updated = prevAchievements.map((achievement) => {
-          if (achievement.unlockedAt) return achievement;
+    const reached = ACHIEVEMENT_DEFINITIONS.filter(
+      ({ id, target }) =>
+        !unlocked[id] && getProgress(id, stats) >= (target ?? 1),
+    ).map(({ id }) => id);
+    if (reached.length === 0) return;
 
-          if (
-            checkTimeBasedAchievement(achievement.id, hour) &&
-            !notifiedAchievements.includes(achievement.id)
-          ) {
-            const unlockedAchievement = {
-              ...achievement,
-              unlockedAt: Date.now(),
-              progress: 1,
-            };
-            newlyUnlockedList.push(unlockedAchievement);
-            saveAchievementToDB(achievement.id);
-            return unlockedAchievement;
-          }
-
-          return achievement;
-        });
-
-        if (newlyUnlockedList.length > 0) {
-          const toNotify = newlyUnlockedList.filter(
-            (a) => !notifiedAchievements.includes(a.id)
-          );
-          if (toNotify.length > 0) {
-            setNewlyUnlocked((prev) => [...prev, ...toNotify]);
-            setNotifiedAchievements((prev) => [...prev, ...toNotify.map((a) => a.id)]);
-          }
-        }
-
-        return updated;
-      });
-    },
-    [notifiedAchievements, saveAchievementToDB, setAchievements]
-  );
-
-  /**
-   * Reset all achievements
-   */
-  const resetAchievements = useCallback(async () => {
-    const reset: Achievement[] = ACHIEVEMENT_DEFINITIONS.map((def) => ({
-      ...def,
-      unlockedAt: undefined,
-      progress: 0,
+    const now = Date.now();
+    setUnlocked((prev) => ({
+      ...Object.fromEntries(reached.map((id) => [id, now])),
+      ...prev,
     }));
-    setAchievements(reset);
-    setNotifiedAchievements([]);
-    setStats(initAchievementStats());
-  }, [setAchievements]);
+    void saveUnlocked(reached);
 
-  /**
-   * Reset specific achievement
-   */
-  const resetAchievement = useCallback(
-    async (id: string) => {
-      setAchievements((prev: Achievement[]) =>
-        prev.map((a) =>
-          a.id === id ? { ...a, unlockedAt: undefined, progress: 0 } : a,
-        ),
-      );
-    },
-    [setAchievements],
+    const announced =
+      StorageService.getLocal<string[]>('NOTIFIED_ACHIEVEMENTS') ?? [];
+    const toAnnounce = reached.filter((id) => !announced.includes(id));
+    if (toAnnounce.length > 0) {
+      StorageService.setLocal('NOTIFIED_ACHIEVEMENTS', [
+        ...announced,
+        ...toAnnounce,
+      ]);
+      setAnnouncements((prev) => [...prev, ...toAnnounce]);
+    }
+  }, [unlocked, stats, saveUnlocked]);
+
+  const achievements = useMemo<Achievement[]>(
+    () =>
+      ACHIEVEMENT_DEFINITIONS.map((definition) => {
+        const unlockedAt = unlocked?.[definition.id];
+        return {
+          ...definition,
+          unlockedAt,
+          progress: unlockedAt
+            ? definition.target
+            : getProgress(definition.id, stats),
+        };
+      }),
+    [unlocked, stats],
   );
 
-  /**
-   * Clear newly unlocked achievements
-   */
-  const clearNewlyUnlocked = useCallback(() => {
-    setNewlyUnlocked([]);
-  }, []);
+  const dismissAnnouncement = useCallback(
+    () => setAnnouncements((prev) => prev.slice(1)),
+    [],
+  );
 
   return {
     achievements,
-    notifiedAchievements,
-    stats,
-    isLoaded,
-    checkAchievements,
-    checkTimeBasedAchievements,
-    resetAchievements,
-    resetAchievement,
-    newlyUnlocked,
-    clearNewlyUnlocked,
     unlockedAchievements: achievements.filter((a) => a.unlockedAt),
     lockedAchievements: achievements.filter((a) => !a.unlockedAt),
+    announcedAchievement: achievements.find((a) => a.id === announcements[0]),
+    dismissAnnouncement,
   };
 }

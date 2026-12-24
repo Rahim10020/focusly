@@ -24,6 +24,7 @@ export { StatsService, type StreakData } from "./StatsService";
 export { StorageService } from "./StorageService";
 export { CacheService } from "./CacheService";
 export { RecurrenceService } from "./RecurrenceService";
+export { ReminderService, type TaskReminder } from "./ReminderService";
 export { FriendService } from "./FriendService";
 export { StreakService } from "./StreakService";
 

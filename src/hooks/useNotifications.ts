@@ -6,17 +6,15 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSession } from "@/hooks/useAuth";
+import { useAppToast } from "@/hooks/useAppToast";
 import {
   playNotificationSound,
   NotificationSoundType,
 } from "@/lib/utils/notificationSounds";
+import { showBrowserNotification } from "@/lib/utils/browserNotification";
+import { readApiError } from "@/lib/utils/apiError";
 import { getSupabaseClientOrNull } from "@/lib/supabase/client";
 import { API_DYNAMIC_ROUTES, API_ROUTES } from "@/constants";
-
-// Simple in-memory cache to reduce duplicate fetches during dev/hot-reload or multiple mounts
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes - Supabase real-time handles updates
-const lastFetchByUser: Record<string, number> = {};
-const cacheByUser: Record<string, Notification[]> = {};
 
 /**
  * Represents a notification object.
@@ -48,6 +46,25 @@ export interface Notification {
   updated_at: string;
 }
 
+const SOUND_BY_TYPE: Partial<
+  Record<Notification["type"], NotificationSoundType>
+> = {
+  friend_request: "friend",
+  friend_request_accepted: "friend",
+  task_completed: "task",
+  task_overdue: "task",
+  achievement: "achievement",
+};
+
+/** Adds notifications in front of the list, without duplicates. */
+function prependNew(
+  list: Notification[],
+  incoming: Notification[],
+): Notification[] {
+  const known = new Set(list.map((n) => n.id));
+  return [...incoming.filter((n) => !known.has(n.id)), ...list];
+}
+
 /**
  * Hook for managing user notifications.
  * Provides methods to fetch, mark as read, and delete notifications,
@@ -63,19 +80,26 @@ export interface Notification {
  * @property {Function} markAllAsRead - Function to mark all notifications as read
  * @property {Function} deleteNotification - Function to delete a notification
  * @property {Function} createNotification - Function to create a new notification
- * @property {Function} showNotification - Function to show a browser notification
  * @property {NotificationPermission} permission - Current browser notification permission
  * @property {Function} requestPermission - Function to request browser notification permission
  */
 export function useNotifications() {
   const { data: session } = useSession();
+  const { infoMessage } = useAppToast();
+  const userId = session?.user?.id;
   const accessToken = session?.accessToken;
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState(true);
   const isFetchingRef = useRef(false);
-  const lastFetchTimeRef = useRef<number>(0);
+  const loadedUserRef = useRef<string | null>(null);
+  /** Received live while a fetch was running, so maybe missing from its answer */
+  const receivedDuringFetchRef = useRef<Notification[]>([]);
+  const accessTokenRef = useRef(accessToken);
+
+  useEffect(() => {
+    accessTokenRef.current = accessToken;
+  }, [accessToken]);
 
   // Browser notification permission state
   const [permission, setPermission] =
@@ -85,50 +109,28 @@ export function useNotifications() {
    * Fetches all notifications for the current user.
    */
   const fetchNotifications = useCallback(async () => {
-    if (!session?.user || !accessToken) return;
-
-    // Prevent concurrent fetches
-    if (isFetchingRef.current) return;
-
-    const userId = session.user.id;
-    const now = Date.now();
-
-    // If we have a fresh cache for this user, reuse it and avoid network call
-    if (
-      userId &&
-      lastFetchByUser[userId] &&
-      now - lastFetchByUser[userId] < CACHE_TTL_MS
-    ) {
-      setNotifications(cacheByUser[userId] || []);
-      return;
-    }
-
-    // Don't fetch if we already have an ongoing request
-    if (now - lastFetchTimeRef.current < 2000) {
-      return;
-    }
+    if (!userId || isFetchingRef.current) return;
 
     isFetchingRef.current = true;
-    lastFetchTimeRef.current = now;
-    setLoading(true);
+    receivedDuringFetchRef.current = [];
+    // The page only gives way to a loader the first time
+    if (loadedUserRef.current !== userId) setLoading(true);
 
     try {
       const response = await fetch(API_ROUTES.NOTIFICATIONS, {
-        headers: { Authorization: `Bearer ${accessToken}` },
+        headers: { Authorization: `Bearer ${accessTokenRef.current}` },
       });
       if (!response.ok) {
-        throw new Error("Failed to fetch notifications");
+        throw new Error(
+          await readApiError(response, "Failed to fetch notifications"),
+        );
       }
       const responseData = await response.json();
-      // Extract the notifications array from the API response
-      const notifications = responseData.data || [];
-      setNotifications(notifications);
-
-      // Update cache
-      if (userId) {
-        cacheByUser[userId] = notifications;
-        lastFetchByUser[userId] = Date.now();
-      }
+      setNotifications(
+        prependNew(responseData.data || [], receivedDuringFetchRef.current),
+      );
+      loadedUserRef.current = userId;
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "An error occurred");
       console.error("Error fetching notifications:", err);
@@ -136,7 +138,7 @@ export function useNotifications() {
       isFetchingRef.current = false;
       setLoading(false);
     }
-  }, [session?.user, accessToken]);
+  }, [userId]);
 
   /**
    * Marks a specific notification as read or unread.
@@ -161,8 +163,9 @@ export function useNotifications() {
         );
 
         if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error || "Failed to update notification");
+          throw new Error(
+            await readApiError(response, "Failed to update notification"),
+          );
         }
 
         // Update local state
@@ -173,6 +176,7 @@ export function useNotifications() {
               : notification,
           ),
         );
+        setError(null);
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Failed to update notification",
@@ -188,13 +192,26 @@ export function useNotifications() {
    */
   const markAllAsRead = useCallback(async () => {
     try {
-      // Update all notifications in local state
-      const unreadNotifications = notifications.filter((n) => !n.read);
-      await Promise.all(
-        unreadNotifications.map((notification) =>
-          markAsRead(notification.id, true),
-        ),
-      );
+      const response = await fetch(API_ROUTES.NOTIFICATIONS, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: JSON.stringify({ read: true }),
+      });
+
+      if (!response.ok) {
+        throw new Error(
+          await readApiError(
+            response,
+            "Failed to mark all notifications as read",
+          ),
+        );
+      }
+
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      setError(null);
     } catch (err) {
       setError(
         err instanceof Error
@@ -203,7 +220,7 @@ export function useNotifications() {
       );
       console.error("Error marking all notifications as read:", err);
     }
-  }, [notifications, markAsRead]);
+  }, [accessToken]);
 
   /**
    * Deletes a specific notification.
@@ -223,14 +240,16 @@ export function useNotifications() {
         );
 
         if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error || "Failed to delete notification");
+          throw new Error(
+            await readApiError(response, "Failed to delete notification"),
+          );
         }
 
         // Update local state
         setNotifications((prev) =>
           prev.filter((notification) => notification.id !== notificationId),
         );
+        setError(null);
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Failed to delete notification",
@@ -264,8 +283,9 @@ export function useNotifications() {
         });
 
         if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error || "Failed to create notification");
+          throw new Error(
+            await readApiError(response, "Failed to create notification"),
+          );
         }
 
         const responseData = await response.json();
@@ -273,8 +293,8 @@ export function useNotifications() {
         const newNotification = responseData.data;
 
         // If the notification is for the current user, add it to local state
-        if (newNotification.user_id === session?.user?.id) {
-          setNotifications((prev) => [newNotification, ...prev]);
+        if (newNotification.user_id === userId) {
+          setNotifications((prev) => prependNew(prev, [newNotification]));
         }
 
         return newNotification;
@@ -286,36 +306,26 @@ export function useNotifications() {
         throw err;
       }
     },
-    [session?.user?.id, accessToken],
+    [userId, accessToken],
   );
 
   /**
-   * Shows a browser notification if permissions are granted.
-   * @param {string} title - Notification title
-   * @param {object} options - Notification options
-   * @param {NotificationSoundType} soundType - Type of sound to play
+   * Tells the user about a notification that just arrived.
    */
-  const showNotification = useCallback(
-    (
-      title: string,
-      options?: NotificationOptions,
-      soundType: NotificationSoundType = "default",
-    ) => {
-      // Play sound if enabled
-      if (soundEnabled) {
-        playNotificationSound(soundType);
-      }
+  const announce = useCallback(
+    async (notification: Notification) => {
+      void playNotificationSound(SOUND_BY_TYPE[notification.type]);
 
-      // Show browser notification
-      if ("Notification" in window && Notification.permission === "granted") {
-        const notification = new Notification(title, options);
-        notification.onclick = () => {
-          window.focus();
-          notification.close();
-        };
-      }
+      const shown =
+        document.hidden &&
+        (await showBrowserNotification(notification.title, {
+          body: notification.message,
+          icon: "/icon-192.png",
+          tag: notification.id,
+        }));
+      if (!shown) infoMessage(notification.message, notification.title);
     },
-    [soundEnabled],
+    [infoMessage],
   );
 
   /**
@@ -331,30 +341,32 @@ export function useNotifications() {
     return false;
   }, []);
 
-  // Initialize permission state and load sound preference
+  // Initialize permission state
   useEffect(() => {
     if ("Notification" in window) {
       setPermission(Notification.permission);
     }
-    // Load sound preference from localStorage
-    const savedSoundPref = localStorage.getItem("notification-sound-enabled");
-    if (savedSoundPref !== null) {
-      setSoundEnabled(savedSoundPref === "true");
-    }
   }, []);
 
-  // Fetch notifications when session changes
+  // Fetch when the account changes, and again when the user comes back
   useEffect(() => {
-    if (session?.user && session.accessToken) {
-      fetchNotifications();
-    } else {
+    if (!userId) {
+      loadedUserRef.current = null;
       setNotifications([]);
+      return;
     }
-  }, [session?.user, session?.accessToken]);
+
+    fetchNotifications();
+    const refreshWhenVisible = () => {
+      if (!document.hidden) fetchNotifications();
+    };
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () =>
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+  }, [userId, fetchNotifications]);
 
   // Subscribe to real-time notifications
   useEffect(() => {
-    const userId = session?.user?.id;
     if (!userId) return;
     const supabaseClient = getSupabaseClientOrNull();
     if (!supabaseClient) return;
@@ -371,7 +383,11 @@ export function useNotifications() {
         },
         (payload) => {
           const newNotification = payload.new as Notification;
-          setNotifications((prev) => [newNotification, ...prev]);
+          if (isFetchingRef.current) {
+            receivedDuringFetchRef.current.unshift(newNotification);
+          }
+          setNotifications((prev) => prependNew(prev, [newNotification]));
+          void announce(newNotification);
         },
       )
       .on(
@@ -409,23 +425,12 @@ export function useNotifications() {
     return () => {
       channel.unsubscribe();
     };
-  }, [session?.user?.id]);
+  }, [userId, announce]);
 
   // Calculate unread count
   const unreadCount = notifications.filter(
     (notification) => !notification.read,
   ).length;
-
-  /**
-   * Toggles notification sounds on/off
-   */
-  const toggleSound = useCallback(() => {
-    setSoundEnabled((prev) => {
-      const newValue = !prev;
-      localStorage.setItem("notification-sound-enabled", String(newValue));
-      return newValue;
-    });
-  }, []);
 
   return {
     notifications,
@@ -437,10 +442,7 @@ export function useNotifications() {
     markAllAsRead,
     deleteNotification,
     createNotification,
-    showNotification,
     permission,
     requestPermission,
-    soundEnabled,
-    toggleSound,
   };
 }
