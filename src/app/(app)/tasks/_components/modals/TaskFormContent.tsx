@@ -155,7 +155,8 @@ export default function TaskModalDetails({
                     ? parseInt(recurrenceInterval) === 1
                       ? "day"
                       : "days"
-                    : recurrencePattern === "weekly"
+                    : recurrencePattern === "weekly" ||
+                        recurrencePattern === "custom"
                       ? parseInt(recurrenceInterval) === 1
                         ? "week"
                         : "weeks"

@@ -14,8 +14,10 @@ import { ProfileStatsGrid } from "@/app/(app)/profile/_components/ProfileStatsGr
 import { ActivityOverview } from "@/app/(app)/profile/_components/ActivityOverview";
 import { DomainDistribution } from "@/app/(app)/profile/_components/DomainDistribution";
 import { getSupabaseClientOrNull } from "@/lib/supabase/client";
-import { useTasks } from "@/hooks/useTasks";
-import { useStats } from "@/hooks/useStats";
+import {
+  useStatsContext,
+  useTasksContext,
+} from "@/components/providers/AppDataProvider";
 import {
   formatHoursMinutesFromSeconds,
   getDomainDistribution,
@@ -40,8 +42,8 @@ export default function ProfilePage() {
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const { tasks } = useTasks();
-  const { stats } = useStats();
+  const { tasks } = useTasksContext();
+  const { stats } = useStatsContext();
 
   if (status === "loading") {
     return (

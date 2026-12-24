@@ -4,7 +4,7 @@
 
 "use client";
 
-import { useRef, useEffect, useMemo, useCallback, useState } from "react";
+import { useEffect, useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import Card, { CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
@@ -15,31 +15,26 @@ import PomodoroTimer from "@/app/(app)/home/_components/pomodoro/PomodoroTimer";
 import AchievementNotification from "@/app/(app)/home/_components/achievements/AchievementNotification";
 import { HomeNotifications } from "@/app/(app)/home/_components/HomeNotifications";
 import { TimerSettingsButton } from "@/app/(app)/home/_components/TimerSettingsButton";
-import { useTasks } from "@/hooks/useTasks";
-import { useStats } from "@/hooks/useStats";
+import {
+  useStatsContext,
+  useTasksContext,
+} from "@/components/providers/AppDataProvider";
 import { useAchievements } from "@/hooks/useAchievements";
 import { useTags } from "@/hooks/useTags";
 import { useNotificationsContext } from "@/components/providers/NotificationsProvider";
 import { useSession } from "@/hooks/useAuth";
 import { Task } from "@/types";
-import { getAllImminentTasks } from "@/lib/utils/taskUtils";
 import { ROUTES } from "@/constants";
 import { MyLoader } from "@/components/shared/MyLoader";
 import { AddPlusIcon } from "@/components/shared/icons";
 
+/** Tasks shown in each tab: the others open on demand */
+const TASKS_PREVIEW_COUNT = 5;
+
 export default function HomePage() {
   const router = useRouter();
   const { status } = useSession();
-  const taskInputRef = useRef<HTMLInputElement>(null);
-  const [showAllUpcomingTasks, setShowAllUpcomingTasks] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
-  const [timerRef, setTimerRef] = useState<{
-    start: () => void;
-    pause: () => void;
-    reset: () => void;
-    skip: () => void;
-    status: "idle" | "running" | "paused";
-  } | null>(null);
 
   const {
     tasks,
@@ -52,14 +47,13 @@ export default function HomePage() {
     toggleTask,
     deleteTask,
     setActiveTask,
-    incrementPomodoro,
     addSubTask,
     toggleSubTask,
     deleteSubTask,
     reorderTasks,
-  } = useTasks();
+  } = useTasksContext();
 
-  const { addSession, sessions } = useStats();
+  const { sessions } = useStatsContext();
   const { tags } = useTags();
   const { announcedAchievement, dismissAnnouncement } = useAchievements({
     sessions,
@@ -93,68 +87,7 @@ export default function HomePage() {
     [],
   );
 
-  // Memoize expensive computations
-  const allImminentTasks = useMemo(() => getAllImminentTasks(tasks), [tasks]);
-  const displayedTasks = useMemo(
-    () =>
-      showAllUpcomingTasks
-        ? allImminentTasks
-        : // The task just added always shows, even past the first five
-          allImminentTasks.filter(
-            (task, index) => index < 5 || task.id === lastAddedTaskId,
-          ),
-    [allImminentTasks, showAllUpcomingTasks, lastAddedTaskId],
-  );
   const editingTask = tasks.find((task) => task.id === editingTaskId);
-  const hasMoreTasksThanDisplayed = allImminentTasks.length > 5;
-
-  // Timer keyboard shortcuts (Space, R, S, N) — kept, but handled locally
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement;
-      if (
-        target.tagName === "INPUT" ||
-        target.tagName === "TEXTAREA" ||
-        target.tagName === "SELECT" ||
-        target.isContentEditable
-      ) {
-        return;
-      }
-      // Leave the browser its own shortcuts (Ctrl+R, Ctrl+S...)
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      // Space already presses the focused button
-      if (event.key === " " && target.closest("button, a")) return;
-
-      switch (event.key.toLowerCase()) {
-        case " ":
-          event.preventDefault();
-          if (timerRef) {
-            if (timerRef.status === "running") {
-              timerRef.pause();
-            } else {
-              timerRef.start();
-            }
-          }
-          break;
-        case "r":
-          if (timerRef) timerRef.reset();
-          break;
-        case "s":
-          if (timerRef) timerRef.skip();
-          break;
-        case "n":
-          taskInputRef.current?.focus();
-          break;
-        default:
-          break;
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [timerRef]);
 
   const pomodoroCardContent = (
     <>
@@ -165,14 +98,7 @@ export default function HomePage() {
         </div>
       </CardHeader>
       <CardContent>
-        <PomodoroTimer
-          activeTaskId={activeTaskId}
-          tasks={tasks}
-          onSelectTask={setActiveTask}
-          onSessionComplete={addSession}
-          onPomodoroComplete={incrementPomodoro}
-          onTimerRefReady={setTimerRef}
-        />
+        <PomodoroTimer />
       </CardContent>
     </>
   );
@@ -209,10 +135,10 @@ export default function HomePage() {
             </CardHeader>
             <CardContent>
               <div className="space-y-12 mt-12 lg:mt-6">
-                <QuickAddTask onAdd={handleQuickAddTask} />
+                <QuickAddTask onAdd={handleQuickAddTask} shortcut="n" />
 
                 <TasksView
-                  tasks={displayedTasks}
+                  tasks={tasks}
                   activeTaskId={activeTaskId}
                   tags={tags}
                   loading={loading}
@@ -228,22 +154,8 @@ export default function HomePage() {
                   onReorder={reorderTasks}
                   onEditTask={handleEditTask}
                   showSortOptions={false}
+                  previewCount={TASKS_PREVIEW_COUNT}
                 />
-                {hasMoreTasksThanDisplayed && (
-                  <div className="text-center">
-                    <Button
-                      variant="ghost"
-                      onClick={() =>
-                        setShowAllUpcomingTasks(!showAllUpcomingTasks)
-                      }
-                      className="text-sm"
-                    >
-                      {showAllUpcomingTasks
-                        ? "View less"
-                        : `View ${allImminentTasks.length - 5} more task${allImminentTasks.length - 5 > 1 ? "s" : ""}`}
-                    </Button>
-                  </div>
-                )}
               </div>
             </CardContent>
           </Card>

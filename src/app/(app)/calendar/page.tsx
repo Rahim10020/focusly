@@ -11,7 +11,7 @@ import { endOfDay } from "date-fns";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/hooks/useAuth";
 import dynamic from "next/dynamic";
-import { useTasks } from "@/hooks/useTasks";
+import { useTasksContext } from "@/components/providers/AppDataProvider";
 import TaskViewModal from "@/app/(app)/tasks/_components/modals/TaskViewModal";
 import { MyLoader } from "@/components/shared/MyLoader";
 import { ROUTES } from "@/constants";
@@ -39,7 +39,7 @@ export default function CalendarPage() {
     toggleSubTask,
     deleteSubTask,
     addTask,
-  } = useTasks();
+  } = useTasksContext();
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const selectedTask = tasks.find((task) => task.id === selectedTaskId);
 

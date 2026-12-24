@@ -76,4 +76,68 @@ describe("usePomodoro", () => {
 
     expect(result.current.status).toBe("idle");
   });
+
+  it("still records a session that ended more than a day ago", () => {
+    const first = renderHook(() => usePomodoro({ settings }));
+    act(() => first.result.current.start());
+    first.unmount();
+    const endsAt = Date.now() + 1500 * 1000;
+
+    vi.setSystemTime(Date.now() + 3 * 24 * 3600 * 1000);
+    const onSessionComplete = vi.fn();
+    renderHook(() => usePomodoro({ settings, onSessionComplete }));
+
+    expect(onSessionComplete).toHaveBeenCalledOnce();
+    expect(onSessionComplete.mock.calls[0][0].completedAt).toBe(endsAt);
+  });
+
+  describe("with two tabs open", () => {
+    const STATE = "focusly_pomodoro_state";
+    /** The browser tells the other tabs only; here both share one window */
+    const tellOtherTabs = () =>
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: STATE }));
+      });
+
+    it("records the session once", () => {
+      const onSessionComplete = vi.fn();
+      const options = { settings, onSessionComplete };
+      const first = renderHook(() => usePomodoro(options));
+      act(() => first.result.current.start());
+      renderHook(() => usePomodoro(options));
+      wait(1501);
+
+      expect(onSessionComplete).toHaveBeenCalledOnce();
+    });
+
+    it("follows a pause, without sending it back", () => {
+      const first = renderHook(() => usePomodoro({ settings }));
+      act(() => first.result.current.start());
+      const second = renderHook(() => usePomodoro({ settings }));
+      wait(300);
+      act(() => first.result.current.pause());
+      const saved = localStorage.getItem(STATE);
+      vi.setSystemTime(Date.now() + 500);
+      tellOtherTabs();
+
+      expect(second.result.current.status).toBe("paused");
+      expect(second.result.current.timeLeft).toBe(1200);
+      expect(localStorage.getItem(STATE)).toBe(saved);
+    });
+
+    it("records nothing for a session that the other tab has dropped", () => {
+      const onSessionComplete = vi.fn();
+      const first = renderHook(() => usePomodoro({ settings }));
+      act(() => first.result.current.start());
+      // Asleep: it does not hear about the reset
+      const asleep = renderHook(() =>
+        usePomodoro({ settings, onSessionComplete }),
+      );
+      act(() => first.result.current.reset());
+      wait(1501);
+
+      expect(onSessionComplete).not.toHaveBeenCalled();
+      expect(asleep.result.current.status).toBe("idle");
+    });
+  });
 });

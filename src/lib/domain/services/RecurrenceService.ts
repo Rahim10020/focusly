@@ -3,7 +3,14 @@
  * Generates next occurrences based on recurrence patterns.
  */
 
-import { addDays, addMonths, addWeeks, differenceInCalendarDays, endOfDay } from 'date-fns';
+import {
+    addDays,
+    addMonths,
+    addWeeks,
+    differenceInCalendarDays,
+    differenceInCalendarWeeks,
+    endOfDay,
+} from 'date-fns';
 import { Task } from '@/types';
 import { createId } from '@/lib/utils/id';
 import { DateTimeService } from './DateTimeService';
@@ -78,10 +85,13 @@ export class RecurrenceService {
             case 'custom': {
                 const days = task.recurrenceDaysOfWeek || [];
                 if (days.length === 0) return addDays(baseDate, step);
+                // « Toutes les 2 semaines » : seules les semaines paires comptent
+                const interval = task.recurrenceInterval || 1;
                 let date = baseDate;
                 for (let found = 0; found < step; ) {
                     date = addDays(date, 1);
-                    if (days.includes(date.getDay())) found++;
+                    const week = differenceInCalendarWeeks(date, baseDate);
+                    if (week % interval === 0 && days.includes(date.getDay())) found++;
                 }
                 return date;
             }

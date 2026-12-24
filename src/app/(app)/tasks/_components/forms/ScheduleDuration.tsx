@@ -2,7 +2,7 @@
  * @fileoverview ScheduleDuration component — redesigned.
  */
 
-import { useEffect, useMemo } from "react";
+import { useMemo, useState } from "react";
 import DatePicker from "@/components/ui/DatePicker";
 import NumberInput from "@/components/ui/NumberInput";
 import TimePicker from "@/components/ui/TimePicker";
@@ -121,17 +121,13 @@ export default function ScheduleDuration({
   onEndTimeChange,
   onDurationChange,
 }: ScheduleDurationProps) {
-  const today = DateTimeService.toDateInput(Date.now());
+  const [today] = useState(() => DateTimeService.toDateInput(Date.now()));
 
-  // Auto-calculate duration from times
-  useEffect(() => {
-    const minutes = calcDurationMinutes(startTime, endTime);
-    if (minutes !== null && minutes > 0) {
-      onDurationChange(minutes.toString());
-    } else if (startTime && endTime) {
-      onDurationChange("");
-    }
-  }, [startTime, endTime, onDurationChange]);
+  // Only when a time changes: a duration typed by hand stays otherwise
+  const updateDuration = (start: string, end: string) => {
+    const minutes = calcDurationMinutes(start, end);
+    if (minutes !== null) onDurationChange(minutes.toString());
+  };
 
   // Derived display values
   const durationMinutes = useMemo(
@@ -227,7 +223,10 @@ export default function ScheduleDuration({
               <TimePicker
                 aria-label="Start time"
                 value={startTime}
-                onChange={onStartTimeChange}
+                onChange={(value) => {
+                  onStartTimeChange(value);
+                  updateDuration(value, endTime);
+                }}
                 className="bg-muted/40"
               />
             </div>
@@ -256,7 +255,10 @@ export default function ScheduleDuration({
               <TimePicker
                 aria-label="End time"
                 value={endTime}
-                onChange={onEndTimeChange}
+                onChange={(value) => {
+                  onEndTimeChange(value);
+                  updateDuration(startTime, value);
+                }}
                 className="bg-muted/40"
               />
             </div>
