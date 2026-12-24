@@ -19,6 +19,7 @@ import { format } from "date-fns";
 import {
   getTaskCompletionStats,
   formatHoursMinutesFromSeconds,
+  withoutCancelled,
 } from "../domain/services/StatsCalculationService";
 
 // Import refactored helper modules
@@ -34,6 +35,7 @@ import {
   getTableEndY,
 } from "./pdf-helpers";
 import { downloadCSV, analyticsToCSVRows } from "./csv-helpers";
+import { toPdfText } from "./pdfText";
 
 // ============================================================================
 // Domain Helper
@@ -88,8 +90,9 @@ const taskToTableRow = (task: Task): string[] => {
  * @returns {string[]} Table row data
  */
 const taskToCompactTableRow = (task: Task): string[] => {
+  const title = toPdfText(task.title);
   return [
-    task.title.length > 40 ? task.title.substring(0, 37) + "..." : task.title,
+    title.length > 40 ? title.substring(0, 37) + "..." : title,
     task.priority || "None",
     task.subDomain ? getDomainName(task.subDomain) : "N/A",
     task.completed ? "Yes" : "No",
@@ -267,7 +270,7 @@ export const exportAnalyticsToPDF = (
 
   const domainStats = Object.keys(DOMAINS).map((domainKey) => {
     const domainInfo = DOMAINS[domainKey as keyof typeof DOMAINS];
-    const domainTasks = tasks.filter((task) => {
+    const domainTasks = withoutCancelled(tasks).filter((task) => {
       if (!task.subDomain) return false;
       try {
         return getDomainFromSubDomain(task.subDomain) === domainKey;
@@ -365,7 +368,7 @@ export const exportLargeTasksToPDF = async (
 
   // Subtitle
   doc.setFontSize(12);
-  doc.text(`Generated for: ${userName}`, 14, 30);
+  doc.text(`Generated for: ${toPdfText(userName)}`, 14, 30);
   doc.text(`Date: ${format(new Date(), "MMM d, yyyy")}`, 14, 36);
 
   const { completedTasks, totalTasks, completionRate } =

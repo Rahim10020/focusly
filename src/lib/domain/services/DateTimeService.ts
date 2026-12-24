@@ -61,18 +61,57 @@ export class DateTimeService {
    * Get start of day in user's timezone as a Date object
    */
   static getStartOfDayInUserTimezone(date?: Date): Date {
-    const targetDate = date || new Date();
-    const dateString = this.formatDateInUserTimezone(targetDate);
-    const [year, month, day] = dateString.split("-");
-    return new Date(`${year}-${month}-${day}T00:00:00Z`);
+    return this.getMidnightInUserTimezone(
+      this.formatDateInUserTimezone(date || new Date()),
+    );
+  }
+
+  /**
+   * Moment when a "YYYY-MM-DD" day starts in the user's timezone
+   */
+  private static getMidnightInUserTimezone(day: string): Date {
+    const utcMidnight = Date.parse(`${day}T00:00:00Z`);
+    // Read twice: the clocks may change between the two midnights
+    const guess = utcMidnight - this.getUserTimezoneOffset(utcMidnight);
+    return new Date(utcMidnight - this.getUserTimezoneOffset(guess));
+  }
+
+  /**
+   * How far the user's clock is ahead of UTC at a given moment, in milliseconds
+   */
+  private static getUserTimezoneOffset(timestamp: number): number {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: this.getUserTimezone(),
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+    }).formatToParts(new Date(timestamp));
+    const read = (type: Intl.DateTimeFormatPartTypes) =>
+      Number(parts.find((part) => part.type === type)?.value);
+    const localTime = Date.UTC(
+      read("year"),
+      read("month") - 1,
+      read("day"),
+      read("hour"),
+      read("minute"),
+      read("second"),
+    );
+    return localTime - Math.floor(timestamp / TIME_MS.SECOND) * TIME_MS.SECOND;
   }
 
   /**
    * Get end of day in user's timezone
    */
   static getEndOfDayInUserTimezone(date?: Date): Date {
-    const startOfDayDate = this.getStartOfDayInUserTimezone(date);
-    return new Date(startOfDayDate.getTime() + TIME_MS.DAY - 1);
+    const day = this.formatDateInUserTimezone(date || new Date());
+    const nextDay = new Date(Date.parse(day) + TIME_MS.DAY)
+      .toISOString()
+      .slice(0, 10);
+    return new Date(this.getMidnightInUserTimezone(nextDay).getTime() - 1);
   }
 
   /**

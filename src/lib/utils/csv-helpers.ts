@@ -5,7 +5,11 @@
  */
 
 import { format } from "date-fns";
-import { getTaskCompletionStats } from "../domain/services/StatsCalculationService";
+import type { Task } from "@/types";
+import {
+  getTaskCompletionStats,
+  withoutCancelled,
+} from "../domain/services/StatsCalculationService";
 
 // ============================================================================
 // CSV Generation Helpers
@@ -196,20 +200,13 @@ export const analyticsToCSVRows = (
     id?: string;
     title: string;
     completed: boolean;
+    status?: Task["status"];
     subDomain?: string | null;
   }>,
   getDomainName: (subDomain: string) => string,
 ): string[][] => {
   const lines: string[][] = [];
-  const { completionRate } = getTaskCompletionStats(
-    tasks.map((task) => ({
-      id: task.id || task.title,
-      title: task.title,
-      completed: task.completed,
-      createdAt: 0,
-      pomodoroCount: 0,
-    })),
-  );
+  const { completionRate } = getTaskCompletionStats(tasks);
 
   // Overall Stats
   lines.push(["OVERALL STATISTICS"]);
@@ -237,7 +234,7 @@ export const analyticsToCSVRows = (
   // Add domain rows
   const domains = new Map<string, { total: number; completed: number }>();
 
-  tasks.forEach((task) => {
+  withoutCancelled(tasks).forEach((task) => {
     if (task.subDomain) {
       const domainName = getDomainName(task.subDomain);
       const existing = domains.get(domainName) || { total: 0, completed: 0 };

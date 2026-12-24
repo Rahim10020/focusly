@@ -14,6 +14,7 @@ import {
   Domain,
   SubDomain,
 } from "@/types";
+import { withoutCancelled } from "@/lib/domain/services/StatsCalculationService";
 
 interface DomainStatsProps {
   /** Array of tasks to calculate domain statistics from */
@@ -46,7 +47,7 @@ export default function DomainStats({ tasks }: DomainStatsProps) {
     });
 
     // Count tasks by domain and subdomain
-    tasks.forEach((task) => {
+    withoutCancelled(tasks).forEach((task) => {
       if (task.subDomain) {
         const domain = getDomainFromSubDomain(task.subDomain);
         stats[domain].total++;

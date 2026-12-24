@@ -34,7 +34,6 @@ export {
   getTaskCompletionStats,
   getDomainDistribution,
   formatHoursMinutesFromSeconds,
-  getFocusHours,
   type TaskCompletionStats,
   type DomainDistributionItem,
 } from "./StatsCalculationService";

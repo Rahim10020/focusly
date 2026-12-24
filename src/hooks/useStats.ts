@@ -9,6 +9,7 @@ import { useSession } from "@/hooks/useAuth";
 import { Stats, PomodoroSession, Task } from "@/types";
 import { StorageService } from "@/lib/domain/services/StorageService";
 import { StatsService, StreakData } from "@/lib/domain/services/StatsService";
+import { getTaskCompletionStats } from "@/lib/domain/services/StatsCalculationService";
 import { getSupabaseClientOrNull } from "@/lib/supabase/client";
 import {
   mapSessionToDbInsert,
@@ -63,15 +64,10 @@ export function useStats(tasks: Task[] = NO_TASKS): UseStatsReturn {
 
   // Totals and streak always come from the sessions themselves, so they are
   // the same on every device.
-  const stats = useMemo<Stats>(
-    () =>
-      StatsService.calculateStats(
-        sessions,
-        tasks.length,
-        tasks.filter((task) => task.completed).length,
-      ),
-    [sessions, tasks],
-  );
+  const stats = useMemo<Stats>(() => {
+    const { totalTasks, completedTasks } = getTaskCompletionStats(tasks);
+    return StatsService.calculateStats(sessions, totalTasks, completedTasks);
+  }, [sessions, tasks]);
 
   /**
    * Sync data from Supabase (for authenticated users)

@@ -9,20 +9,20 @@ import Card, { CardContent } from "@/components/ui/Card";
 interface ProfileStatsGridProps {
   totalSessions: number;
   completedTasks: number;
-  totalFocusHours: number;
+  totalFocusTime: string;
   currentStreak: number;
 }
 
 export function ProfileStatsGrid({
   totalSessions,
   completedTasks,
-  totalFocusHours,
+  totalFocusTime,
   currentStreak,
 }: ProfileStatsGridProps) {
   const stats = [
     { label: "Total Sessions", value: totalSessions },
     { label: "Tasks Completed", value: completedTasks },
-    { label: "Total Focus Time", value: `${totalFocusHours}h` },
+    { label: "Total Focus Time", value: totalFocusTime },
     { label: "Day Streak", value: currentStreak },
   ];
 
