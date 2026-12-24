@@ -83,6 +83,8 @@ interface UseTasksReturn {
   categorized: CategorizedTasks;
   stats: TaskStats;
   getTaskById: (id: string) => Task | undefined;
+  /** Reads the tasks again, as when a page opens */
+  refreshTasks: () => Promise<void>;
 }
 
 export function useTasks(): UseTasksReturn {
@@ -101,6 +103,9 @@ export function useTasks(): UseTasksReturn {
   const [loading, setLoading] = useState(!session);
   const [error, setError] = useState<string | null>(null);
   const [lastAddedTaskId, setLastAddedTaskId] = useState<string | null>(null);
+
+  // A slow answer must not replace the one of a newer request
+  const latestLoadRef = useRef(0);
 
   // Always-fresh mirror of tasks for rollback snapshots
   const tasksRef = useRef<Task[]>(tasks);
@@ -162,6 +167,8 @@ export function useTasks(): UseTasksReturn {
     const supabaseClient = getSupabaseClientOrNull();
     if (!supabaseClient) return;
 
+    const load = ++latestLoadRef.current;
+    const isLatest = () => load === latestLoadRef.current;
     setLoading(true);
     setError(null);
 
@@ -173,7 +180,7 @@ export function useTasks(): UseTasksReturn {
       });
 
       if (err) throw err;
-      if (data) {
+      if (data && isLatest()) {
         const mappedTasks = data.map((t) => mapDbTaskToTask(t));
         setTasks(mappedTasks);
         const storedActiveId =
@@ -190,9 +197,9 @@ export function useTasks(): UseTasksReturn {
       }
     } catch (err) {
       console.error("Failed to load tasks from Supabase:", err);
-      setError("Failed to load tasks");
+      if (isLatest()) setError("Failed to load tasks");
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [session?.user?.id]);
 
@@ -364,6 +371,14 @@ export function useTasks(): UseTasksReturn {
       }
 
       const taskBefore = previousTasks.find((t) => t.id === taskId);
+      if (
+        normalizedUpdates.completed &&
+        taskBefore?.completed &&
+        taskBefore.completedAt
+      ) {
+        // Completing a finished task again must not move the day it was done
+        delete normalizedUpdates.completedAt;
+      }
       const isNewlyCompleted =
         normalizedUpdates.completed === true && taskBefore?.completed === false;
 
@@ -423,6 +438,8 @@ export function useTasks(): UseTasksReturn {
 
       // Optimistic delete
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
+      // A session can only be saved for a task that still exists
+      setActiveTaskId((prev) => (prev === taskId ? null : prev));
 
       if (session?.user?.id) {
         try {
@@ -699,6 +716,11 @@ export function useTasks(): UseTasksReturn {
     setActiveTaskId(taskId);
   }, []);
 
+  const refreshTasks = useCallback(async () => {
+    setLastAddedTaskId(null);
+    await loadFromSupabase();
+  }, [loadFromSupabase]);
+
   // Filtering functions using TaskService
   const getActiveTasks = useCallback(
     () => TaskService.categorizeTasks(tasks).active,
@@ -766,5 +788,6 @@ export function useTasks(): UseTasksReturn {
     categorized,
     stats,
     getTaskById,
+    refreshTasks,
   };
 }

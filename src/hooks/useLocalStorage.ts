@@ -4,11 +4,31 @@
  * with automatic JSON serialization and error handling.
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
+
+/** Tells the other components of the page that a stored value changed */
+const CHANGE_EVENT = 'focusly:local-storage';
+
+interface StoredChange {
+    key: string;
+    value: unknown;
+}
+
+function readStored<T>(key: string, initialValue: T): T {
+    if (typeof window === 'undefined') return initialValue;
+    try {
+        const item = window.localStorage.getItem(key);
+        return item ? JSON.parse(item) : initialValue;
+    } catch (error) {
+        console.log(error);
+        return initialValue;
+    }
+}
 
 /**
  * Hook for persisting state to localStorage.
  * Provides a useState-like API with automatic persistence.
+ * Every component using the same key gets the change, in the other tabs as well.
  * Handles SSR by checking for window availability.
  *
  * @template T - Type of the stored value
@@ -34,32 +54,35 @@ import { useState, useCallback } from 'react';
  * setTasks(prev => [...prev, newTask]);
  */
 export function useLocalStorage<T>(key: string, initialValue: T) {
-    const [storedValue, setStoredValue] = useState<T>(() => {
-        if (typeof window === 'undefined') {
-            return initialValue;
-        }
-        try {
-            const item = window.localStorage.getItem(key);
-            return item ? JSON.parse(item) : initialValue;
-        } catch (error) {
-            console.log(error);
-            return initialValue;
-        }
-    });
+    const [storedValue, setStoredValue] = useState<T>(() => readStored(key, initialValue));
+
+    useEffect(() => {
+        const handleChange = (event: Event) => {
+            const change = (event as CustomEvent<StoredChange>).detail;
+            if (change.key === key) setStoredValue(change.value as T);
+        };
+        const handleOtherTab = (event: StorageEvent) => {
+            if (event.key === key) setStoredValue(readStored(key, initialValue));
+        };
+        window.addEventListener(CHANGE_EVENT, handleChange);
+        window.addEventListener('storage', handleOtherTab);
+        return () => {
+            window.removeEventListener(CHANGE_EVENT, handleChange);
+            window.removeEventListener('storage', handleOtherTab);
+        };
+    }, [key, initialValue]);
 
     const setValue = useCallback((value: T | ((val: T) => T)) => {
+        const next = value instanceof Function ? value(readStored(key, initialValue)) : value;
         try {
-            setStoredValue(prevStoredValue => {
-                const valueToStore = value instanceof Function ? value(prevStoredValue) : value;
-                if (typeof window !== 'undefined') {
-                    window.localStorage.setItem(key, JSON.stringify(valueToStore));
-                }
-                return valueToStore;
-            });
+            window.localStorage.setItem(key, JSON.stringify(next));
         } catch (error) {
             console.log(error);
         }
-    }, [key]);
+        window.dispatchEvent(
+            new CustomEvent<StoredChange>(CHANGE_EVENT, { detail: { key, value: next } }),
+        );
+    }, [key, initialValue]);
 
     return [storedValue, setValue] as const;
 }

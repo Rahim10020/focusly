@@ -59,6 +59,8 @@ interface TasksViewProps {
   onEditTask: (task: Task) => void;
   /** Whether to show sorting options UI */
   showSortOptions?: boolean;
+  /** Tasks shown in each tab of the list before "View more" */
+  previewCount?: number;
 }
 
 /** Available view types for task display */

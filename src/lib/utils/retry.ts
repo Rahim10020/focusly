@@ -18,6 +18,7 @@ const NON_RETRYABLE_ERROR_CODES = [
   "404", // Not Found
   "422", // Unprocessable Entity
   "42501", // Postgres permission denied (e.g. missing GRANT/RLS) — retrying never helps
+  "23503", // Postgres foreign key violation: the linked row does not exist
   "PGRST116", // No rows found (Supabase)
 ];
 

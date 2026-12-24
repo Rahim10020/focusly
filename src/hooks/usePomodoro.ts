@@ -3,7 +3,6 @@
  * Provides complete timer functionality including work sessions, breaks,
  * automatic session transitions, and cycle tracking for the Pomodoro technique.
  */
-/* eslint-disable react-hooks/set-state-in-effect */
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { TimerStatus, PomodoroSession } from "@/types";
@@ -27,6 +26,8 @@ interface UsePomodoroOptions {
   onBreakComplete?: () => void;
   /** ID of the currently active task being worked on */
   activeTaskId?: string | null;
+  /** False while a finished session could not be saved yet: it waits */
+  canRecord?: boolean;
 }
 
 /**
@@ -46,6 +47,62 @@ interface PersistedTimerState {
 }
 
 const STORAGE_KEY = STORAGE_KEYS.POMODORO_STATE;
+
+/** What the tabs have in common: all but the moment it was saved */
+const toComparable = (state: PersistedTimerState) =>
+  JSON.stringify(
+    Object.entries({ ...state, savedAt: 0 }).sort(([a], [b]) =>
+      a.localeCompare(b),
+    ),
+  );
+
+function readSavedState(): PersistedTimerState | null {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    return stored ? JSON.parse(stored) : null;
+  } catch (error) {
+    logger.error("Error loading pomodoro state", error as Error);
+    return null;
+  }
+}
+
+/** Load initial state from localStorage */
+function loadPersistedState(): PersistedTimerState | null {
+  const state = readSavedState();
+  if (!state) return null;
+
+  // Check if state is stale (older than 24 hours). A running session is
+  // kept: it ended while the user was away and still has to be recorded
+  const age = Date.now() - state.savedAt;
+  if (age > TIME_MS.DAY && state.status !== "running") {
+    logger.info("Pomodoro state is stale, clearing", { age });
+    localStorage.removeItem(STORAGE_KEY);
+    return null;
+  }
+
+  logger.info("Restoring pomodoro state from localStorage", {
+    status: state.status,
+    sessionType: state.sessionType,
+    timeLeft: state.timeLeft,
+  });
+
+  return state;
+}
+
+/**
+ * Two tabs run the same timer: only the first one to reach the end of a
+ * session records and announces it.
+ */
+function claimSessionEnd(endsAt: number): boolean {
+  try {
+    const key = STORAGE_KEYS.LAST_SESSION_END;
+    if (localStorage.getItem(key) === String(endsAt)) return false;
+    localStorage.setItem(key, String(endsAt));
+  } catch (error) {
+    logger.error("Error claiming the end of a session", error as Error);
+  }
+  return true;
+}
 
 /** Seconds left before a timestamp, never negative */
 const secondsUntil = (endsAt: number) =>
@@ -89,36 +146,8 @@ export function usePomodoro(options: UsePomodoroOptions) {
     onWorkComplete,
     onBreakComplete,
     activeTaskId,
+    canRecord = true,
   } = options;
-
-  // Load initial state from localStorage
-  const loadPersistedState = (): Partial<PersistedTimerState> | null => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (!stored) return null;
-
-      const state: PersistedTimerState = JSON.parse(stored);
-
-      // Check if state is stale (older than 24 hours)
-      const age = Date.now() - state.savedAt;
-      if (age > TIME_MS.DAY) {
-        logger.info("Pomodoro state is stale, clearing", { age });
-        localStorage.removeItem(STORAGE_KEY);
-        return null;
-      }
-
-      logger.info("Restoring pomodoro state from localStorage", {
-        status: state.status,
-        sessionType: state.sessionType,
-        timeLeft: state.timeLeft,
-      });
-
-      return state;
-    } catch (error) {
-      logger.error("Error loading pomodoro state", error as Error);
-      return null;
-    }
-  };
 
   const persistedState = useMemo(() => loadPersistedState(), []);
 
@@ -166,11 +195,17 @@ export function usePomodoro(options: UsePomodoroOptions) {
     ],
   );
 
+  // While running, the time left follows from endsAt: saving it every second
+  // would overwrite what another tab has just changed
+  const savedTimeLeft =
+    status === "running" && endsAt ? initialTimeLeft : timeLeft;
+  const followedStateRef = useRef<string | null>(null);
+
   // Save state to localStorage whenever it changes
   useEffect(() => {
     try {
       const state: PersistedTimerState = {
-        timeLeft,
+        timeLeft: savedTimeLeft,
         status,
         sessionType,
         completedCycles,
@@ -179,12 +214,15 @@ export function usePomodoro(options: UsePomodoroOptions) {
         endsAt,
         savedAt: Date.now(),
       };
+      // It comes from another tab: sending it back could undo its next change
+      if (followedStateRef.current === toComparable(state)) return;
+      followedStateRef.current = null;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (error) {
       logger.error("Error saving pomodoro state", error as Error);
     }
   }, [
-    timeLeft,
+    savedTimeLeft,
     status,
     sessionType,
     completedCycles,
@@ -192,6 +230,30 @@ export function usePomodoro(options: UsePomodoroOptions) {
     initialTimeLeft,
     endsAt,
   ]);
+
+  /** Take over the state that another tab saved */
+  const followSavedState = useCallback(() => {
+    const state = readSavedState();
+    if (!state) return;
+    followedStateRef.current = toComparable(state);
+    if (state.status !== "idle") setCanAutoStart(false);
+    setStatus(state.status);
+    setSessionType(state.sessionType);
+    setCompletedCycles(state.completedCycles);
+    setCurrentSessionStart(state.currentSessionStart);
+    setInitialTimeLeft(state.initialTimeLeft);
+    setEndsAt(state.endsAt ?? null);
+    setTimeLeft(state.endsAt ? secondsUntil(state.endsAt) : state.timeLeft);
+  }, []);
+
+  // Follow a start, a pause, a reset or a skip made in another tab
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY) followSavedState();
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, [followSavedState]);
 
   /** Prepare the session that follows, without starting it */
   const goToNextSession = useCallback(
@@ -211,6 +273,13 @@ export function usePomodoro(options: UsePomodoroOptions) {
 
   const handleSessionComplete = useCallback(
     (completedAt: number) => {
+      const cycles =
+        sessionType === "work" ? completedCycles + 1 : completedCycles;
+      setCompletedCycles(cycles);
+      goToNextSession(cycles);
+      if (!claimSessionEnd(completedAt)) return;
+
+      setCanAutoStart(true);
       const session: PomodoroSession = {
         id: createId(),
         type: sessionType,
@@ -229,12 +298,6 @@ export function usePomodoro(options: UsePomodoroOptions) {
       } else {
         onBreakComplete?.();
       }
-
-      const cycles =
-        sessionType === "work" ? completedCycles + 1 : completedCycles;
-      setCompletedCycles(cycles);
-      setCanAutoStart(true);
-      goToNextSession(cycles);
     },
     [
       sessionType,
@@ -284,13 +347,27 @@ export function usePomodoro(options: UsePomodoroOptions) {
   }, [status, endsAt]);
 
   useEffect(() => {
+    if (!canRecord) return;
     if (status !== "running" || !endsAt || timeLeft > 0) return;
     // timeLeft can still hold the value of the previous session
     if (secondsUntil(endsAt) > 0) return;
     if (completedEndsAtRef.current === endsAt) return;
     completedEndsAtRef.current = endsAt;
+    // This tab was asleep while another one went on with the timer
+    const saved = readSavedState();
+    if (saved && saved.endsAt !== undefined && saved.endsAt !== endsAt) {
+      followSavedState();
+      return;
+    }
     handleSessionComplete(endsAt);
-  }, [status, timeLeft, endsAt, handleSessionComplete]);
+  }, [
+    canRecord,
+    status,
+    timeLeft,
+    endsAt,
+    handleSessionComplete,
+    followSavedState,
+  ]);
 
   const start = useCallback(() => {
     const now = Date.now();

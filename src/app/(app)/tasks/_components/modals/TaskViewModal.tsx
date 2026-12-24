@@ -71,18 +71,6 @@ export default function TaskDetailsModal(props: TaskDetailsModalProps) {
   const [recurrenceDaysOfWeek, setRecurrenceDaysOfWeek] = useState<number[]>(task.recurrenceDaysOfWeek || [1, 3, 5]);
   const [recurrenceEndDate, setRecurrenceEndDate] = useState(task.recurrenceEndDate || "");
 
-  const handleStartTimeChange = (value: string) => {
-    setStartTime(value);
-    const duration = DateTimeService.calculateTimeDuration(value, endTime);
-    if (duration !== null) setEstimatedDuration(duration);
-  };
-
-  const handleEndTimeChange = (value: string) => {
-    setEndTime(value);
-    const duration = DateTimeService.calculateTimeDuration(startTime, value);
-    if (duration !== null) setEstimatedDuration(duration);
-  };
-
   const handleSave = (extra?: Partial<Task>) => {
     onUpdate({
       title: title.trim(),
@@ -149,8 +137,8 @@ export default function TaskDetailsModal(props: TaskDetailsModalProps) {
             onPriorityChange={setPriority}
             onStartDateChange={setStartDate}
             onDueDateChange={setDueDate}
-            onStartTimeChange={handleStartTimeChange}
-            onEndTimeChange={handleEndTimeChange}
+            onStartTimeChange={setStartTime}
+            onEndTimeChange={setEndTime}
             onDurationChange={setEstimatedDuration}
             onIsRecurringChange={setIsRecurring}
             onRecurrencePatternChange={setRecurrencePattern}

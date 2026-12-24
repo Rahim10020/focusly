@@ -6,7 +6,41 @@
 
 import { createEvents, DateArray, EventAttributes } from 'ics';
 import { Task } from '@/types';
-import { format } from 'date-fns';
+import { addDays, addMinutes, format, set } from 'date-fns';
+
+/** Without a time, a task goes at 9 AM; without a length, it lasts one hour */
+const DEFAULT_START_TIME = '09:00';
+const DEFAULT_DURATION_MINUTES = 60;
+
+const atTime = (date: Date, time: string): Date => {
+    const [hours, minutes] = time.split(':').map(Number);
+    return set(date, { hours, minutes, seconds: 0, milliseconds: 0 });
+};
+
+const toDateArray = (date: Date): DateArray => [
+    date.getFullYear(),
+    date.getMonth() + 1,
+    date.getDate(),
+    date.getHours(),
+    date.getMinutes(),
+];
+
+/**
+ * When a task starts and ends. A slot such as 22:00 to 01:00 ends the next day.
+ */
+const getEventTimes = (task: Task): { start: DateArray; end: DateArray } => {
+    const day = new Date(task.startDate || task.dueDate!);
+    const start = atTime(day, task.startTime || DEFAULT_START_TIME);
+    let end = addMinutes(start, task.estimatedDuration || DEFAULT_DURATION_MINUTES);
+    if (task.endTime) {
+        end = atTime(day, task.endTime);
+        if (end <= start) end = addDays(end, 1);
+    }
+    return { start: toDateArray(start), end: toDateArray(end) };
+};
+
+const canBeExported = (task: Task): boolean =>
+    Boolean(task.startDate || task.dueDate) && task.status !== 'cancelled';
 
 /**
  * Exports multiple tasks to an ICS file and triggers download.
@@ -21,52 +55,10 @@ import { format } from 'date-fns';
  */
 export const exportTasksToICS = (tasks: Task[]) => {
     const events: EventAttributes[] = tasks
-        .filter(task => task.startDate || task.dueDate)
+        .filter(canBeExported)
         .map(task => {
-            const startDate = task.startDate || task.dueDate!;
-            const date = new Date(startDate);
-
-            // Parse start time if available
-            let startHour = 9;
-            let startMinute = 0;
-            if (task.startTime) {
-                const [h, m] = task.startTime.split(':').map(Number);
-                startHour = h;
-                startMinute = m;
-            }
-
-            // Calculate end time
-            let endHour = startHour + 1;
-            let endMinute = startMinute;
-            if (task.endTime) {
-                const [h, m] = task.endTime.split(':').map(Number);
-                endHour = h;
-                endMinute = m;
-            } else if (task.estimatedDuration) {
-                const totalMinutes = startHour * 60 + startMinute + task.estimatedDuration;
-                endHour = Math.floor(totalMinutes / 60);
-                endMinute = totalMinutes % 60;
-            }
-
-            const start: DateArray = [
-                date.getFullYear(),
-                date.getMonth() + 1,
-                date.getDate(),
-                startHour,
-                startMinute,
-            ];
-
-            const end: DateArray = [
-                date.getFullYear(),
-                date.getMonth() + 1,
-                date.getDate(),
-                endHour,
-                endMinute,
-            ];
-
             const event: EventAttributes = {
-                start,
-                end,
+                ...getEventTimes(task),
                 title: task.title,
                 description: task.notes || `Priority: ${task.priority || 'None'}\nPomodoros: ${task.pomodoroCount}`,
                 location: 'Focusly',
@@ -126,48 +118,8 @@ export const generateICSForTask = (task: Task): string | null => {
         return null;
     }
 
-    const startDate = task.startDate || task.dueDate!;
-    const date = new Date(startDate);
-
-    let startHour = 9;
-    let startMinute = 0;
-    if (task.startTime) {
-        const [h, m] = task.startTime.split(':').map(Number);
-        startHour = h;
-        startMinute = m;
-    }
-
-    let endHour = startHour + 1;
-    let endMinute = startMinute;
-    if (task.endTime) {
-        const [h, m] = task.endTime.split(':').map(Number);
-        endHour = h;
-        endMinute = m;
-    } else if (task.estimatedDuration) {
-        const totalMinutes = startHour * 60 + startMinute + task.estimatedDuration;
-        endHour = Math.floor(totalMinutes / 60);
-        endMinute = totalMinutes % 60;
-    }
-
-    const start: DateArray = [
-        date.getFullYear(),
-        date.getMonth() + 1,
-        date.getDate(),
-        startHour,
-        startMinute,
-    ];
-
-    const end: DateArray = [
-        date.getFullYear(),
-        date.getMonth() + 1,
-        date.getDate(),
-        endHour,
-        endMinute,
-    ];
-
     const { error, value } = createEvents([{
-        start,
-        end,
+        ...getEventTimes(task),
         title: task.title,
         description: task.notes || `Priority: ${task.priority || 'None'}\nPomodoros: ${task.pomodoroCount}`,
         location: 'Focusly',
@@ -199,29 +151,13 @@ export const generateCalendarSubscriptionData = (tasks: Task[]) => {
     // This would typically generate a webcal:// URL that points to a backend endpoint
     // For now, we'll just generate the ICS content
     const events: EventAttributes[] = tasks
-        .filter(task => (task.startDate || task.dueDate) && !task.completed)
-        .map(task => {
-            const startDate = task.startDate || task.dueDate!;
-            const date = new Date(startDate);
-
-            const startHour = task.startTime ? parseInt(task.startTime.split(':')[0]) : 9;
-            const startMinute = task.startTime ? parseInt(task.startTime.split(':')[1]) : 0;
-
-            let endHour = startHour + 1;
-            let endMinute = startMinute;
-            if (task.endTime) {
-                endHour = parseInt(task.endTime.split(':')[0]);
-                endMinute = parseInt(task.endTime.split(':')[1]);
-            }
-
-            return {
-                start: [date.getFullYear(), date.getMonth() + 1, date.getDate(), startHour, startMinute] as DateArray,
-                end: [date.getFullYear(), date.getMonth() + 1, date.getDate(), endHour, endMinute] as DateArray,
-                title: task.title,
-                description: task.notes || '',
-                status: 'TENTATIVE' as const,
-            };
-        });
+        .filter(task => canBeExported(task) && !task.completed)
+        .map(task => ({
+            ...getEventTimes(task),
+            title: task.title,
+            description: task.notes || '',
+            status: 'TENTATIVE' as const,
+        }));
 
     const { error, value } = createEvents(events);
 

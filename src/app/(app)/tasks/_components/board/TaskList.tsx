@@ -31,6 +31,8 @@ interface TaskListProps {
   onClearSelection?: () => void;
   onBulkComplete?: () => void;
   onBulkDelete?: () => void;
+  /** Tasks shown in each tab before "View more"; all of them when left out */
+  previewCount?: number;
 }
 
 /** Available tab types for task categorization */
@@ -60,10 +62,12 @@ function TaskList({
   onClearSelection: _onClearSelection,
   onBulkComplete: _onBulkComplete,
   onBulkDelete: _onBulkDelete,
+  previewCount,
 }: TaskListProps) {
   const [activeTab, setActiveTab] = useState<TabType>("today");
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const [showAll, setShowAll] = useState(false);
 
   // Highlight a freshly created task and switch once to the tab that contains
   // it: later changes in the list must not move the user to another tab
@@ -116,29 +120,23 @@ function TaskList({
 
   const handleDragOver = (e: React.DragEvent, index: number) => {
     e.preventDefault();
-    if (draggedIndex !== null && draggedIndex !== index) {
-      setDragOverIndex(index);
-    }
+    // Back over its own place: there is nothing to move anymore
+    setDragOverIndex(index === draggedIndex ? null : index);
   };
 
+  // Also runs when the drag is cancelled, so it moves nothing by itself
   const handleDragEnd = () => {
-    if (
-      draggedIndex !== null &&
-      dragOverIndex !== null &&
-      draggedIndex !== dragOverIndex
-    ) {
-      const source = currentTasks[draggedIndex];
-      const target = currentTasks[dragOverIndex];
-      if (source && target) {
-        onReorder(source.id, target.id);
-      }
-    }
     setDraggedIndex(null);
     setDragOverIndex(null);
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    if (draggedIndex !== null && dragOverIndex !== null) {
+      const source = visibleTasks[draggedIndex];
+      const target = visibleTasks[dragOverIndex];
+      if (source && target) onReorder(source.id, target.id);
+    }
     handleDragEnd();
   };
 
@@ -166,6 +164,14 @@ function TaskList({
   };
 
   const currentTasks = getCurrentTasks();
+  const visibleTasks =
+    previewCount === undefined || showAll
+      ? currentTasks
+      : // The task just added always shows, even past the first ones
+        currentTasks.filter(
+          (task, index) => index < previewCount || task.id === lastAddedTaskId,
+        );
+  const moreCount = currentTasks.length - (previewCount ?? currentTasks.length);
 
   const tabs = [
     { id: "today" as TabType, label: "Today", count: todayTasks.length },
@@ -201,15 +207,18 @@ function TaskList({
 
       {/* Task List */}
       {currentTasks.length > 0 ? (
-        <div className="space-y-2">
-          {currentTasks.map((task, index) => (
+        <div
+          className="space-y-2"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={handleDrop}
+        >
+          {visibleTasks.map((task, index) => (
             <div
               key={task.id}
               draggable={activeTab !== "completed"}
               onDragStart={() => handleDragStart(index)}
               onDragOver={(e) => handleDragOver(e, index)}
               onDragEnd={handleDragEnd}
-              onDrop={handleDrop}
               className={`transition-all ${
                 task.id === lastAddedTaskId
                   ? "rounded-xl ring-2 ring-primary/50 animate-pulse-soft"
@@ -246,6 +255,20 @@ function TaskList({
       ) : (
         <div className="text-center py-12 text-muted-foreground">
           <p>No tasks in this category.</p>
+        </div>
+      )}
+
+      {moreCount > 0 && (
+        <div className="text-center">
+          <Button
+            variant="ghost"
+            onClick={() => setShowAll(!showAll)}
+            className="text-sm"
+          >
+            {showAll
+              ? "View less"
+              : `View ${moreCount} more task${moreCount > 1 ? "s" : ""}`}
+          </Button>
         </div>
       )}
     </div>

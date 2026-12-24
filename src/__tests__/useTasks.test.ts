@@ -171,4 +171,47 @@ describe("useTasks", () => {
     const after = result.current.tasks.find((t) => t.id === taskId);
     expect(after?.completed).toBe(false);
   });
+
+  it("keeps the completion day of a task completed again", async () => {
+    mockInsert.mockResolvedValue({ data: null, error: null });
+    mockUpdate.mockResolvedValue({ data: null, error: null });
+    const { result } = renderHook(() => useTasks());
+    let id: string | null = null;
+    await act(async () => {
+      id = await result.current.addTask({ title: "Done long ago" });
+    });
+    await act(async () => {
+      await result.current.updateTask(id!, { completed: true, completedAt: 5 });
+    });
+
+    await act(async () => {
+      await result.current.updateTask(id!, {
+        status: "done",
+        completed: true,
+        completedAt: Date.now(),
+      });
+    });
+
+    expect(result.current.tasks[0].completedAt).toBe(5);
+    expect(mockUpdate.mock.calls.at(-1)?.[0]).not.toHaveProperty(
+      "completed_at",
+    );
+  });
+
+  it("no longer gives the timer a task that was deleted", async () => {
+    mockInsert.mockResolvedValue({ data: null, error: null });
+    const { result } = renderHook(() => useTasks());
+    let id: string | null = null;
+    await act(async () => {
+      id = await result.current.addTask({ title: "Short lived" });
+    });
+    act(() => result.current.setActiveTask(id));
+    expect(result.current.activeTaskId).toBe(id);
+
+    await act(async () => {
+      await result.current.deleteTask(id!);
+    });
+
+    expect(result.current.activeTaskId).toBeNull();
+  });
 });

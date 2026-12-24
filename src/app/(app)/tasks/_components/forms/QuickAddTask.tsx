@@ -6,9 +6,10 @@
 
 "use client";
 
-import { useState, KeyboardEvent } from "react";
+import { useEffect, useState, KeyboardEvent } from "react";
 import Button from "@/components/ui/Button";
 import { AddPlusIcon } from "@/components/shared/icons";
+import { isShortcut } from "@/lib/utils/keyboard";
 
 /**
  * Props for the QuickAddTask component.
@@ -17,6 +18,8 @@ interface QuickAddTaskProps {
   onAdd: (title: string) => void;
   /** Custom placeholder text for the input */
   placeholder?: string;
+  /** Key that opens the field from anywhere on the page */
+  shortcut?: string;
 }
 
 /**
@@ -27,9 +30,22 @@ interface QuickAddTaskProps {
 export default function QuickAddTask({
   onAdd,
   placeholder = "Add a task...",
+  shortcut,
 }: QuickAddTaskProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [value, setValue] = useState("");
+
+  useEffect(() => {
+    if (!shortcut) return;
+    const openOnShortcut = (event: globalThis.KeyboardEvent) => {
+      if (!isShortcut(event) || event.key.toLowerCase() !== shortcut) return;
+      // Otherwise the letter would be typed in the field that opens
+      event.preventDefault();
+      setIsExpanded(true);
+    };
+    window.addEventListener("keydown", openOnShortcut);
+    return () => window.removeEventListener("keydown", openOnShortcut);
+  }, [shortcut]);
 
   const handleSubmit = () => {
     if (value.trim()) {

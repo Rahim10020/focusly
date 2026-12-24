@@ -26,6 +26,24 @@ vi.mock("@/components/providers/NotificationsProvider", () => ({
   }),
 }));
 
+const data = vi.hoisted(() => ({
+  tasks: [] as Task[],
+  loading: false,
+  addSession: vi.fn(),
+  incrementPomodoro: vi.fn(),
+}));
+vi.mock("@/components/providers/AppDataProvider", () => ({
+  useTasksContext: () => ({
+    tasks: data.tasks,
+    activeTaskId: "t1",
+    loading: data.loading,
+    setActiveTask: vi.fn(),
+    incrementPomodoro: data.incrementPomodoro,
+  }),
+  useStatsContext: () => ({ addSession: data.addSession, loading: false }),
+}));
+
+import { PomodoroProvider } from "@/app/(app)/home/_components/pomodoro/PomodoroProvider";
 import PomodoroTimer from "@/app/(app)/home/_components/pomodoro/PomodoroTimer";
 
 const task: Task = {
@@ -37,9 +55,6 @@ const task: Task = {
   pomodoroCount: 0,
 };
 const systemNotification = vi.fn();
-const onSessionComplete = vi.fn();
-const onPomodoroComplete = vi.fn();
-const onTimerRefReady = vi.fn();
 let hasFocus = true;
 
 const finishSession = (seconds: number) =>
@@ -47,18 +62,21 @@ const finishSession = (seconds: number) =>
     vi.advanceTimersByTime(seconds * 1000 + 100);
   });
 
+const onHome = (
+  <PomodoroProvider>
+    <PomodoroTimer />
+  </PomodoroProvider>
+);
+const onCalendar = (
+  <PomodoroProvider>
+    <p>Calendar</p>
+  </PomodoroProvider>
+);
+
 const startTimer = () => {
-  render(
-    <PomodoroTimer
-      activeTaskId="t1"
-      tasks={[task]}
-      onSelectTask={vi.fn()}
-      onSessionComplete={onSessionComplete}
-      onPomodoroComplete={onPomodoroComplete}
-      onTimerRefReady={onTimerRefReady}
-    />,
-  );
+  const view = render(onHome);
   fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  return view;
 };
 
 describe("End of a session", () => {
@@ -67,6 +85,8 @@ describe("End of a session", () => {
     vi.clearAllMocks();
     localStorage.clear();
     settings.autoStartBreaks = false;
+    data.tasks = [task];
+    data.loading = false;
     hasFocus = true;
     vi.spyOn(document, "hasFocus").mockImplementation(() => hasFocus);
     vi.stubGlobal(
@@ -94,8 +114,8 @@ describe("End of a session", () => {
       screen.getByText("1 min of focus on “Write the report”"),
     ).toBeInTheDocument();
     expect(systemNotification).not.toHaveBeenCalled();
-    expect(onSessionComplete).toHaveBeenCalledTimes(1);
-    expect(onPomodoroComplete).toHaveBeenCalledWith("t1");
+    expect(data.addSession).toHaveBeenCalledTimes(1);
+    expect(data.incrementPomodoro).toHaveBeenCalledWith("t1");
   });
 
   it("also goes through the system, with the logo, when away", () => {
@@ -149,7 +169,43 @@ describe("End of a session", () => {
   it("goes away when the break is skipped", () => {
     startTimer();
     finishSession(60);
-    act(() => onTimerRefReady.mock.lastCall?.[0].skip());
+    fireEvent.keyDown(document.body, { key: "s" });
     expect(screen.queryByText("Time for a break")).toBeNull();
+  });
+
+  it("records and announces the end on another page than Home", () => {
+    const { rerender } = startTimer();
+    rerender(onCalendar);
+    finishSession(60);
+    expect(data.addSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Time for a break")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start 5 min break" }));
+
+    rerender(onHome);
+    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+  });
+
+  it("waits for the account's data before it records a session", () => {
+    const { rerender } = startTimer();
+    data.loading = true;
+    rerender(onHome);
+    finishSession(60);
+    expect(data.addSession).not.toHaveBeenCalled();
+
+    data.loading = false;
+    rerender(<div key="other">{onHome}</div>);
+    finishSession(1);
+    expect(data.addSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows the keyboard, except while the user types", () => {
+    startTimer();
+    fireEvent.keyDown(document.body, { key: " " });
+    expect(screen.getByRole("button", { name: /resume|start/i })).toBeVisible();
+
+    const field = document.body.appendChild(document.createElement("input"));
+    fireEvent.keyDown(field, { key: " " });
+    expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+    field.remove();
   });
 });

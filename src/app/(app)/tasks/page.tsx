@@ -15,9 +15,11 @@ import TasksView from "@/app/(app)/tasks/_components/views/TasksView";
 import QuickAddTask from "@/app/(app)/tasks/_components/forms/QuickAddTask";
 import Button from "@/components/ui/Button";
 import TaskViewModal from "@/app/(app)/tasks/_components/modals/TaskViewModal";
-import { useTasks } from "@/hooks/useTasks";
+import {
+  useStatsContext,
+  useTasksContext,
+} from "@/components/providers/AppDataProvider";
 import { useTags } from "@/hooks/useTags";
-import { useStats } from "@/hooks/useStats";
 import { useAchievements } from "@/hooks/useAchievements";
 import { Task } from "@/types";
 import AchievementNotification from "@/app/(app)/home/_components/achievements/AchievementNotification";
@@ -63,10 +65,10 @@ function TasksPageContent() {
     toggleSubTask,
     deleteSubTask,
     reorderTasks,
-  } = useTasks();
+  } = useTasksContext();
 
   const { tags } = useTags();
-  const { sessions } = useStats();
+  const { sessions } = useStatsContext();
   const { announcedAchievement, dismissAnnouncement } = useAchievements({
     sessions,
     tasks,

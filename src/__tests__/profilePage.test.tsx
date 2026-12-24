@@ -16,8 +16,10 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("@/hooks/useTasks", () => ({ useTasks: () => ({ tasks: [] }) }));
-vi.mock("@/hooks/useStats", () => ({ useStats: () => ({ stats: null }) }));
+vi.mock("@/components/providers/AppDataProvider", () => ({
+  useTasksContext: () => ({ tasks: [] }),
+  useStatsContext: () => ({ stats: null }),
+}));
 vi.mock("@/components/providers/ToastProvider", () => ({
   useToastContext: () => mocks.toast,
 }));

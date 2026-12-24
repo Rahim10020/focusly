@@ -12,8 +12,10 @@ import { useSession } from "@/hooks/useAuth";
 import dynamic from "next/dynamic";
 import Card, { CardContent } from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
-import { useTasks } from "@/hooks/useTasks";
-import { useStats } from "@/hooks/useStats";
+import {
+  useStatsContext,
+  useTasksContext,
+} from "@/components/providers/AppDataProvider";
 import {
   exportTasksToPDF,
   exportTasksToCSV,
@@ -65,8 +67,8 @@ const DomainEvolutionChart = dynamic(
 export default function DashboardPage() {
   const router = useRouter();
   const { data: session, status } = useSession();
-  const { tasks } = useTasks();
-  const { sessions, stats } = useStats(tasks);
+  const { tasks } = useTasksContext();
+  const { sessions, stats } = useStatsContext();
   const [timeRange, setTimeRange] = useState<7 | 30>(7);
   const [showExportModal, setShowExportModal] = useState(false);
   const chartRef = useRef<HTMLDivElement>(null);

@@ -55,4 +55,26 @@ describe("RecurrenceService.generateNextOccurrence", () => {
 
     expect(next).toBeNull();
   });
+
+  it("goes by the chosen days, every so many weeks", () => {
+    // Thursday 24: in that week Friday, then nothing before the week of Jan 3
+    const custom = {
+      recurrencePattern: "custom" as const,
+      recurrenceDaysOfWeek: [1, 5],
+      recurrenceInterval: 2,
+    };
+    const next = (day: number) =>
+      DateTimeService.toDateInput(
+        RecurrenceService.generateNextOccurrence(
+          recurringTask({
+            ...custom,
+            dueDate: new Date(2026, 11, day, 23, 59).getTime(),
+          }),
+          new Date(2026, 11, day, 10),
+        )?.dueDate,
+      );
+
+    expect(next(24)).toBe("2026-12-25");
+    expect(next(25)).toBe("2027-01-04");
+  });
 });

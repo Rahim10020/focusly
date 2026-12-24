@@ -50,17 +50,6 @@ export default function MobileTaskEditPage({ task, onClose, onUpdate, onAddSubTa
     ...extra,
   });
 
-  const handleStartTimeChange = (value: string) => {
-    setStartTime(value);
-    const duration = DateTimeService.calculateTimeDuration(value, endTime);
-    if (duration !== null) setEstimatedDuration(duration);
-  };
-  const handleEndTimeChange = (value: string) => {
-    setEndTime(value);
-    const duration = DateTimeService.calculateTimeDuration(startTime, value);
-    if (duration !== null) setEstimatedDuration(duration);
-  };
-
   const handleSubTasksChange = (
     nextSubTasks: { id?: string; title: string; completed: boolean }[],
   ) =>
@@ -79,7 +68,7 @@ export default function MobileTaskEditPage({ task, onClose, onUpdate, onAddSubTa
       </div>
       <TaskModalHeader isEditing isFullScreen={false} onFullScreenToggle={() => {}} showFullScreenToggle={false} showCloseButton={false} onClose={onClose} />
       <div className="flex-1 p-4 space-y-8 overflow-y-auto">
-        <TaskFormContent title={title} priority={priority} startDate={startDate} dueDate={dueDate} startTime={startTime} endTime={endTime} estimatedDuration={estimatedDuration} isRecurring={isRecurring} recurrencePattern={recurrencePattern} recurrenceInterval={recurrenceInterval} recurrenceDaysOfWeek={recurrenceDaysOfWeek} recurrenceEndDate={recurrenceEndDate} onTitleChange={setTitle} onPriorityChange={setPriority} onStartDateChange={setStartDate} onDueDateChange={setDueDate} onStartTimeChange={handleStartTimeChange} onEndTimeChange={handleEndTimeChange} onDurationChange={setEstimatedDuration} onIsRecurringChange={setIsRecurring} onRecurrencePatternChange={setRecurrencePattern} onRecurrenceIntervalChange={setRecurrenceInterval} onRecurrenceDaysOfWeekChange={setRecurrenceDaysOfWeek} onRecurrenceEndDateChange={setRecurrenceEndDate} />
+        <TaskFormContent title={title} priority={priority} startDate={startDate} dueDate={dueDate} startTime={startTime} endTime={endTime} estimatedDuration={estimatedDuration} isRecurring={isRecurring} recurrencePattern={recurrencePattern} recurrenceInterval={recurrenceInterval} recurrenceDaysOfWeek={recurrenceDaysOfWeek} recurrenceEndDate={recurrenceEndDate} onTitleChange={setTitle} onPriorityChange={setPriority} onStartDateChange={setStartDate} onDueDateChange={setDueDate} onStartTimeChange={setStartTime} onEndTimeChange={setEndTime} onDurationChange={setEstimatedDuration} onIsRecurringChange={setIsRecurring} onRecurrencePatternChange={setRecurrencePattern} onRecurrenceIntervalChange={setRecurrenceInterval} onRecurrenceDaysOfWeekChange={setRecurrenceDaysOfWeek} onRecurrenceEndDateChange={setRecurrenceEndDate} />
         <MobileTaskOptions selectedSubDomain={selectedSubDomain} onSubDomainChange={setSelectedSubDomain} subTasks={subTasks} onSubTasksChange={handleSubTasksChange} />
         <TaskMetaInfo createdAt={task.createdAt} completedAt={task.completedAt} pomodoroCount={task.pomodoroCount} />
       </div>

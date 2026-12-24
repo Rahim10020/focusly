@@ -12,8 +12,10 @@ import { useRouter } from "next/navigation";
 import Card, { CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { useAchievements } from "@/hooks/useAchievements";
 import { useSession } from "@/hooks/useAuth";
-import { useStats } from "@/hooks/useStats";
-import { useTasks } from "@/hooks/useTasks";
+import {
+  useStatsContext,
+  useTasksContext,
+} from "@/components/providers/AppDataProvider";
 import { ROUTES } from "@/constants";
 import { StatsService } from "@/lib/domain/services/StatsService";
 import { ChevronDown } from "lucide-react";
@@ -52,8 +54,8 @@ const DomainStats = dynamic(
 export default function StatsPage() {
   const router = useRouter();
   const { status } = useSession();
-  const { tasks, updateTask, deleteTask } = useTasks();
-  const { sessions } = useStats();
+  const { tasks, updateTask, deleteTask } = useTasksContext();
+  const { sessions } = useStatsContext();
   const { unlockedAchievements, lockedAchievements } = useAchievements({
     sessions,
     tasks,

@@ -4,8 +4,9 @@
  * including work start, pause, completion, and break sounds.
  */
 
-import { useCallback, useRef, useState, useEffect } from "react";
+import { useCallback, useRef, useEffect } from "react";
 import { STORAGE_KEYS } from "@/constants";
+import { useLocalStorage } from "./useLocalStorage";
 
 /**
  * Creates a simple beep sound using Web Audio API.
@@ -68,11 +69,10 @@ const createBeepSound = (frequency: number = 800, duration: number = 200) => {
  * };
  */
 export function useSound() {
-  const [soundEnabled, setSoundEnabled] = useState(() => {
-    if (typeof window === "undefined") return true;
-    const saved = localStorage.getItem(STORAGE_KEYS.SOUND_ENABLED);
-    return saved !== null ? JSON.parse(saved) : true;
-  });
+  const [soundEnabled, setSoundEnabled] = useLocalStorage(
+    STORAGE_KEYS.SOUND_ENABLED,
+    true,
+  );
 
   // Précharger les fichiers audio WAV
   const workStartAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -87,15 +87,8 @@ export function useSound() {
   }, []);
 
   const toggleSound = useCallback(() => {
-    setSoundEnabled((prev: boolean) => {
-      const newValue = !prev;
-      localStorage.setItem(
-        STORAGE_KEYS.SOUND_ENABLED,
-        JSON.stringify(newValue),
-      );
-      return newValue;
-    });
-  }, []);
+    setSoundEnabled((prev) => !prev);
+  }, [setSoundEnabled]);
 
   const playWorkStart = useCallback(() => {
     if (!soundEnabled || !workStartAudioRef.current) return;

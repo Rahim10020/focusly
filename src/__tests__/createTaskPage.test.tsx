@@ -15,8 +15,8 @@ vi.mock("@/hooks/useAuth", () => ({
   useSession: () => ({ data: { user: { id: "u1" } }, status: "authenticated" }),
 }));
 vi.mock("@/hooks/useIsMobile", () => ({ useIsMobile: () => false }));
-vi.mock("@/hooks/useTasks", () => ({
-  useTasks: () => ({ tasks: [], addTask: mocks.addTask }),
+vi.mock("@/components/providers/AppDataProvider", () => ({
+  useTasksContext: () => ({ tasks: [], addTask: mocks.addTask }),
 }));
 vi.mock("@/components/providers/ToastProvider", () => ({
   useToastContext: () => ({

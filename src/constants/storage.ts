@@ -12,6 +12,8 @@ export const STORAGE_KEYS = {
   // Pomodoro & Sessions
   SESSIONS: "focusly_sessions",
   POMODORO_STATE: "focusly_pomodoro_state",
+  // End of the last session recorded, so that two tabs record it once
+  LAST_SESSION_END: "focusly_last_session_end",
 
   // Statistics
   STATS: "focusly_stats",

@@ -4,7 +4,7 @@
  * Uses domain services for all business logic calculations.
  */
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useSession } from "@/hooks/useAuth";
 import { Stats, PomodoroSession, Task } from "@/types";
 import { StorageService } from "@/lib/domain/services/StorageService";
@@ -21,6 +21,8 @@ import { useAppToast } from "./useAppToast";
 
 const SESSIONS_PAGE_SIZE = 1000;
 const NO_TASKS: Task[] = [];
+/** The task of the session is gone, deleted here or on another device */
+const FOREIGN_KEY_VIOLATION = "23503";
 
 interface UseStatsReturn {
   // State
@@ -61,6 +63,8 @@ export function useStats(tasks: Task[] = NO_TASKS): UseStatsReturn {
 
   const [loading, setLoading] = useState(!session); // Only loading if not authenticated
   const [error, setError] = useState<string | null>(null);
+  // A slow answer must not replace the one of a newer request
+  const latestSyncRef = useRef(0);
 
   // Totals and streak always come from the sessions themselves, so they are
   // the same on every device.
@@ -77,6 +81,8 @@ export function useStats(tasks: Task[] = NO_TASKS): UseStatsReturn {
     const supabaseClient = getSupabaseClientOrNull();
     if (!supabaseClient) return;
 
+    const sync = ++latestSyncRef.current;
+    const isLatest = () => sync === latestSyncRef.current;
     setLoading(true);
     setError(null);
 
@@ -99,12 +105,12 @@ export function useStats(tasks: Task[] = NO_TASKS): UseStatsReturn {
         rows.push(...(data || []));
         if (!data || data.length < SESSIONS_PAGE_SIZE) break;
       }
-      setSessions(rows.map((s) => mapDbSessionToSession(s)));
+      if (isLatest()) setSessions(rows.map((s) => mapDbSessionToSession(s)));
     } catch (err) {
       console.error("Failed to sync stats from Supabase:", err);
-      setError("Failed to sync statistics");
+      if (isLatest()) setError("Failed to sync statistics");
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [session?.user?.id]);
 
@@ -133,9 +139,15 @@ export function useStats(tasks: Task[] = NO_TASKS): UseStatsReturn {
           const supabaseClient = getSupabaseClientOrNull();
           if (!supabaseClient) return;
           const dbData = mapSessionToDbInsert(newSession, session.user.id);
-          const { error: insertError } = await retryWithBackoff(async () => {
-            return supabaseClient.from("sessions").insert(dbData as any);
-          });
+          const save = (row: ReturnType<typeof mapSessionToDbInsert>) =>
+            retryWithBackoff(async () =>
+              supabaseClient.from("sessions").insert(row as any),
+            );
+          let { error: insertError } = await save(dbData);
+          if (insertError?.code === FOREIGN_KEY_VIOLATION) {
+            // The time was spent all the same: keep it without its task
+            ({ error: insertError } = await save({ ...dbData, task_id: null }));
+          }
           if (insertError) throw insertError;
         } catch (err) {
           console.error("Failed to save session to Supabase:", err);
