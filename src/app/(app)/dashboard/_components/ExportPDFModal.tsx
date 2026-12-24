@@ -3,6 +3,9 @@
 import { useState } from "react";
 import Modal from "@/components/shared/Modal";
 import Button from "@/components/ui/Button";
+import Checkbox from "@/components/ui/Checkbox";
+import Radio from "@/components/ui/Radio";
+import Select from "@/components/ui/Select";
 import { useAppToast } from "@/hooks/useAppToast";
 
 export interface ExportOptions {
@@ -13,6 +16,14 @@ export interface ExportOptions {
   timeRange: string;
   format: "detailed" | "summary";
 }
+
+const TIME_RANGES = [
+  { value: "7days", label: "Last 7 days" },
+  { value: "30days", label: "Last 30 days" },
+  { value: "thisMonth", label: "This month" },
+  { value: "lastMonth", label: "Last month" },
+  { value: "thisYear", label: "This year" },
+];
 
 interface ExportPDFModalProps {
   open: boolean;
@@ -74,14 +85,12 @@ export default function ExportPDFModal({
           </label>
 
           <div className="flex items-center space-x-2">
-            <input
-              type="checkbox"
+            <Checkbox
               id="stats"
               checked={options.includeStats}
               onChange={(e) =>
                 setOptions({ ...options, includeStats: e.target.checked })
               }
-              className="w-4 h-4 rounded border-border bg-background text-primary focus:ring-primary"
             />
             <label htmlFor="stats" className="text-sm cursor-pointer">
               General Statistics
@@ -89,14 +98,12 @@ export default function ExportPDFModal({
           </div>
 
           <div className="flex items-center space-x-2">
-            <input
-              type="checkbox"
+            <Checkbox
               id="charts"
               checked={options.includeCharts}
               onChange={(e) =>
                 setOptions({ ...options, includeCharts: e.target.checked })
               }
-              className="w-4 h-4 rounded border-border bg-background text-primary focus:ring-primary"
             />
             <label htmlFor="charts" className="text-sm cursor-pointer">
               Productivity Charts
@@ -104,14 +111,12 @@ export default function ExportPDFModal({
           </div>
 
           <div className="flex items-center space-x-2">
-            <input
-              type="checkbox"
+            <Checkbox
               id="insights"
               checked={options.includeInsights}
               onChange={(e) =>
                 setOptions({ ...options, includeInsights: e.target.checked })
               }
-              className="w-4 h-4 rounded border-border bg-background text-primary focus:ring-primary"
             />
             <label htmlFor="insights" className="text-sm cursor-pointer">
               Insights & Recommendations
@@ -119,14 +124,12 @@ export default function ExportPDFModal({
           </div>
 
           <div className="flex items-center space-x-2">
-            <input
-              type="checkbox"
+            <Checkbox
               id="tasks"
               checked={options.includeTasks}
               onChange={(e) =>
                 setOptions({ ...options, includeTasks: e.target.checked })
               }
-              className="w-4 h-4 rounded border-border bg-background text-primary focus:ring-primary"
             />
             <label htmlFor="tasks" className="text-sm cursor-pointer">
               Recent Tasks List
@@ -139,20 +142,13 @@ export default function ExportPDFModal({
           <label htmlFor="timeRange" className="text-base font-semibold block">
             Time Range
           </label>
-          <select
+          <Select
             id="timeRange"
+            aria-label="Time Range"
             value={options.timeRange}
-            onChange={(e) =>
-              setOptions({ ...options, timeRange: e.target.value })
-            }
-            className="w-full px-3 py-2 rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary"
-          >
-            <option value="7days">Last 7 days</option>
-            <option value="30days">Last 30 days</option>
-            <option value="thisMonth">This month</option>
-            <option value="lastMonth">Last month</option>
-            <option value="thisYear">This year</option>
-          </select>
+            options={TIME_RANGES}
+            onChange={(timeRange) => setOptions({ ...options, timeRange })}
+          />
         </div>
 
         {/* Format */}
@@ -160,28 +156,24 @@ export default function ExportPDFModal({
           <label className="text-base font-semibold block">Report Format</label>
           <div className="space-y-2">
             <div className="flex items-center space-x-2">
-              <input
-                type="radio"
+              <Radio
                 id="detailed"
                 name="format"
                 value="detailed"
                 checked={options.format === "detailed"}
                 onChange={() => setOptions({ ...options, format: "detailed" })}
-                className="w-4 h-4 border-border bg-background text-primary focus:ring-primary"
               />
               <label htmlFor="detailed" className="text-sm cursor-pointer">
                 Detailed (all information)
               </label>
             </div>
             <div className="flex items-center space-x-2">
-              <input
-                type="radio"
+              <Radio
                 id="summary"
                 name="format"
                 value="summary"
                 checked={options.format === "summary"}
                 onChange={() => setOptions({ ...options, format: "summary" })}
-                className="w-4 h-4 border-border bg-background text-primary focus:ring-primary"
               />
               <label htmlFor="summary" className="text-sm cursor-pointer">
                 Summary (concise overview)

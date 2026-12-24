@@ -18,6 +18,7 @@ import { FriendsList } from "@/app/(app)/friends/_components/FriendsList";
 import { ROUTES } from "@/constants";
 import { API_DYNAMIC_ROUTES, API_ROUTES } from "@/constants";
 import { MyLoader } from "@/components/shared/MyLoader";
+import { DeleteConfirmationModal } from "@/components/shared/DeleteConfirmationModal";
 import { useAppToast } from "@/hooks/useAppToast";
 
 interface User {
@@ -66,6 +67,8 @@ export default function FriendsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<User[]>([]);
   const [searching, setSearching] = useState(false);
+  /** Friendship waiting for a confirmation before it is removed */
+  const [friendToRemove, setFriendToRemove] = useState<string | null>(null);
   /** Friends and pending requests: no need to offer "Add Friend" again */
   const [relatedUserIds, setRelatedUserIds] = useState<Set<string>>(new Set());
 
@@ -257,10 +260,6 @@ export default function FriendsPage() {
   };
 
   const handleRemoveFriend = async (friendshipId: string) => {
-    if (!confirm("Are you sure you want to remove this friend?")) {
-      return;
-    }
-
     try {
       const response = await fetch(
         API_DYNAMIC_ROUTES.FRIEND_BY_ID(friendshipId),
@@ -313,9 +312,22 @@ export default function FriendsPage() {
         <FriendsList
           friends={friends}
           currentUserId={session?.user?.id}
-          onRemoveFriend={handleRemoveFriend}
+          onRemoveFriend={setFriendToRemove}
         />
       </div>
+
+      <DeleteConfirmationModal
+        isOpen={friendToRemove !== null}
+        onClose={() => setFriendToRemove(null)}
+        onConfirm={() => {
+          if (friendToRemove) handleRemoveFriend(friendToRemove);
+          setFriendToRemove(null);
+        }}
+        title="Remove Friend"
+        description="Are you sure you want to remove this friend?"
+        consequence="You can send them a new friend request later."
+        confirmLabel="Remove"
+      />
     </div>
   );
 }

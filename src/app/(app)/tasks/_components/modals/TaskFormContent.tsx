@@ -5,6 +5,10 @@
 import TaskTitleInput from "../forms/TaskTitleInput";
 import PrioritySelector from "../forms/PrioritySelector";
 import ScheduleDuration from "../forms/ScheduleDuration";
+import Checkbox from "@/components/ui/Checkbox";
+import DatePicker from "@/components/ui/DatePicker";
+import NumberInput from "@/components/ui/NumberInput";
+import Select from "@/components/ui/Select";
 import { Priority } from "@/types";
 
 interface TaskModalDetailsProps {
@@ -35,6 +39,13 @@ interface TaskModalDetailsProps {
   onRecurrenceDaysOfWeekChange: (value: number[]) => void;
   onRecurrenceEndDateChange: (value: string) => void;
 }
+
+const REPEAT_OPTIONS = [
+  { value: "daily" as const, label: "Daily" },
+  { value: "weekly" as const, label: "Weekly" },
+  { value: "monthly" as const, label: "Monthly" },
+  { value: "custom" as const, label: "Custom" },
+];
 
 const DAYS_OF_WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -97,12 +108,10 @@ export default function TaskModalDetails({
 
       <div className="border-t border-border pt-6 space-y-4">
         <div className="flex items-center gap-3">
-          <input
-            type="checkbox"
+          <Checkbox
             id="isRecurring"
             checked={isRecurring}
             onChange={(e) => onIsRecurringChange(e.target.checked)}
-            className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
           />
           <label
             htmlFor="isRecurring"
@@ -118,20 +127,12 @@ export default function TaskModalDetails({
               <label className="text-sm font-medium text-foreground">
                 Repeat
               </label>
-              <select
+              <Select
+                aria-label="Repeat"
                 value={recurrencePattern}
-                onChange={(e) =>
-                  onRecurrencePatternChange(
-                    e.target.value as "daily" | "weekly" | "monthly" | "custom",
-                  )
-                }
-                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-                <option value="custom">Custom</option>
-              </select>
+                options={REPEAT_OPTIONS}
+                onChange={onRecurrencePatternChange}
+              />
             </div>
 
             <div className="flex flex-col gap-2">
@@ -139,14 +140,16 @@ export default function TaskModalDetails({
                 Every
               </label>
               <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min="1"
-                  max="30"
-                  value={recurrenceInterval}
-                  onChange={(e) => onRecurrenceIntervalChange(e.target.value)}
-                  className="w-20 rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                />
+                <div className="w-32">
+                  <NumberInput
+                    aria-label="Repeat every"
+                    min={1}
+                    max={30}
+                    value={recurrenceInterval}
+                    onChange={onRecurrenceIntervalChange}
+                    className="border-border"
+                  />
+                </div>
                 <span className="text-sm text-muted-foreground">
                   {recurrencePattern === "daily"
                     ? parseInt(recurrenceInterval) === 1
@@ -193,11 +196,10 @@ export default function TaskModalDetails({
               <label className="text-sm font-medium text-foreground">
                 End date (optional)
               </label>
-              <input
-                type="date"
+              <DatePicker
+                aria-label="Repeat end date"
                 value={recurrenceEndDate}
-                onChange={(e) => onRecurrenceEndDateChange(e.target.value)}
-                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                onChange={onRecurrenceEndDateChange}
               />
             </div>
           </div>

@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Task } from "@/types";
 import { DateTimeService } from "@/lib/domain/services/DateTimeService";
+import DatePicker from "@/components/ui/DatePicker";
+import Radio from "@/components/ui/Radio";
 import { useAppToast } from "@/hooks/useAppToast";
 
 interface FailTaskModalProps {
@@ -78,32 +80,29 @@ export function FailTaskModal({
         <div className="space-y-4">
           <div className="space-y-2">
             <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
+              <Radio
+                name="failTaskAction"
                 value="fail"
                 checked={action === "fail"}
                 onChange={(e) => setAction(e.target.value as Action)}
-                className="w-4 h-4"
               />
               <span>Mark as failed</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
+              <Radio
+                name="failTaskAction"
                 value="postpone"
                 checked={action === "postpone"}
                 onChange={(e) => setAction(e.target.value as Action)}
-                className="w-4 h-4"
               />
               <span>Postpone to another date</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
+              <Radio
+                name="failTaskAction"
                 value="cancel"
                 checked={action === "cancel"}
                 onChange={(e) => setAction(e.target.value as Action)}
-                className="w-4 h-4"
               />
               <span>Cancel permanently</span>
             </label>
@@ -136,12 +135,11 @@ export function FailTaskModal({
               >
                 New due date
               </label>
-              <input
+              <DatePicker
                 id="newDate"
-                type="date"
+                aria-label="New due date"
                 value={newDate}
-                onChange={(e) => setNewDate(e.target.value)}
-                className="w-full px-3 py-2 border border-border rounded-md bg-background text-foreground"
+                onChange={setNewDate}
               />
             </div>
           )}

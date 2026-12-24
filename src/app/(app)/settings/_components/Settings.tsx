@@ -9,7 +9,8 @@
 import { useState } from "react";
 import Card, { CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
-import Input from "@/components/ui/Input";
+import Checkbox from "@/components/ui/Checkbox";
+import NumberInput from "@/components/ui/NumberInput";
 import { sanitizeTimerSettings, TimerSettings } from "@/hooks/useSettings";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useStatVisibility } from "@/hooks/useStatVisibility";
@@ -179,37 +180,33 @@ export default function Settings({
         <CardContent>
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <Input
-                type="number"
+              <NumberInput
                 label="Work Duration (minutes)"
                 value={workMinutes}
-                onChange={(e) => setWorkMinutes(Number(e.target.value))}
+                onChange={(value) => setWorkMinutes(Number(value))}
                 min={1}
                 max={120}
               />
-              <Input
-                type="number"
+              <NumberInput
                 label="Short Break (minutes)"
                 value={shortBreakMinutes}
-                onChange={(e) => setShortBreakMinutes(Number(e.target.value))}
+                onChange={(value) => setShortBreakMinutes(Number(value))}
                 min={1}
                 max={60}
               />
-              <Input
-                type="number"
+              <NumberInput
                 label="Long Break (minutes)"
                 value={longBreakMinutes}
-                onChange={(e) => setLongBreakMinutes(Number(e.target.value))}
+                onChange={(value) => setLongBreakMinutes(Number(value))}
                 min={1}
                 max={60}
               />
             </div>
             <div className="max-w-50">
-              <Input
-                type="number"
+              <NumberInput
                 label="Pomodoros before long break"
                 value={cycles}
-                onChange={(e) => setCycles(Number(e.target.value))}
+                onChange={(value) => setCycles(Number(value))}
                 min={2}
                 max={10}
               />
@@ -243,11 +240,10 @@ export default function Settings({
               <span className="text-xl font-normal text-foreground">
                 Enable sound notifications
               </span>
-              <input
-                type="checkbox"
+              <Checkbox
+                size="md"
                 checked={soundEnabled}
                 onChange={onToggleSound}
-                className="w-5 h-5 rounded border-border text-primary focus:ring-2 focus:ring-primary cursor-pointer"
               />
             </label>
 
@@ -296,13 +292,12 @@ export default function Settings({
                   <span className="text-xl font-normal text-foreground">
                     {getStatLabel(setting.stat_field)}
                   </span>
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    size="md"
                     checked={setting.visible_to_friends}
                     onChange={(e) =>
                       updateVisibility(setting.stat_field, e.target.checked)
                     }
-                    className="w-5 h-5 rounded border-border text-primary focus:ring-2 focus:ring-primary cursor-pointer"
                   />
                 </label>
               ))}
