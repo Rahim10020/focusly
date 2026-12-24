@@ -70,9 +70,7 @@ export default function HomePage() {
 
   // Task handlers
   const handleQuickAddTask = useCallback(
-    (title: string) => {
-      addTask({ title });
-    },
+    (title: string) => addTask({ title }),
     [addTask],
   );
 

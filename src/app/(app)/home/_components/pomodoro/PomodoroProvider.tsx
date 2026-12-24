@@ -3,7 +3,7 @@
 /**
  * @fileoverview Pomodoro timer of the whole app.
  * It keeps running on every page: the end of a session is recorded and
- * announced wherever the user is. The Home page only displays it.
+ * announced wherever the user is. The Home and Tasks pages only display it.
  */
 
 import {
@@ -31,6 +31,7 @@ import {
   getSessionMessage,
   type FinishedSession,
 } from "@/lib/utils/sessionMessage";
+import { canFocusOn } from "@/lib/domain/services/TaskService";
 import type { PomodoroSession, Task } from "@/types";
 import SessionNotification from "./SessionNotification";
 import TaskSelectionModal from "./TaskSelectionModal";
@@ -53,6 +54,14 @@ type PomodoroContextType = Pick<
 };
 
 const PomodoroContext = createContext<PomodoroContextType | null>(null);
+
+/**
+ * Apart from the timer, which changes every second: a list of tasks must not
+ * be drawn again each time.
+ */
+const StartOnTaskContext = createContext<
+  ((taskId: string) => void) | undefined
+>(undefined);
 
 export function PomodoroProvider({ children }: { children: React.ReactNode }) {
   const {
@@ -77,7 +86,7 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
     () => tasks.find((task) => task.id === activeTaskId),
     [tasks, activeTaskId],
   );
-  const hasValidActiveTask = Boolean(activeTask && !activeTask.completed);
+  const hasValidActiveTask = Boolean(activeTask && canFocusOn(activeTask));
   const pomodoroSettings = useMemo(
     () => ({
       ...settings,
@@ -109,6 +118,7 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
     sessionType,
     completedCycles,
     start,
+    startFocus,
     pause,
     reset,
     skip,
@@ -130,14 +140,17 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
     onBreakComplete: playBreakComplete,
   });
 
-  const startWithFeedback = useCallback(() => {
-    // Ask for notifications permission when starting for the first time.
-    if (permission === "default") {
-      requestPermission();
-    }
-    playWorkStart();
-    start();
-  }, [permission, playWorkStart, requestPermission, start]);
+  const startWithFeedback = useCallback(
+    (startSession: () => void) => {
+      // Ask for notifications permission when starting for the first time.
+      if (permission === "default") {
+        requestPermission();
+      }
+      playWorkStart();
+      startSession();
+    },
+    [permission, playWorkStart, requestPermission],
+  );
 
   const handleStart = useCallback(() => {
     setFinishedSession(null);
@@ -146,8 +159,8 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    startWithFeedback();
-  }, [hasValidActiveTask, sessionType, startWithFeedback, status]);
+    startWithFeedback(start);
+  }, [hasValidActiveTask, sessionType, start, startWithFeedback, status]);
 
   const handlePause = useCallback(() => {
     playWorkPause();
@@ -168,6 +181,28 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
     [setActiveTask],
   );
 
+  // Another task cannot take over a focus session that has already begun
+  const isFocusing = status !== "idle" && sessionType === "work";
+
+  const startOnTask = useCallback(
+    (taskId: string) => {
+      setFinishedSession(null);
+      if (taskId === activeTaskId && hasValidActiveTask) {
+        startWithFeedback(startFocus);
+        return;
+      }
+      pendingStartTaskIdRef.current = taskId;
+      setActiveTask(taskId);
+    },
+    [
+      activeTaskId,
+      hasValidActiveTask,
+      setActiveTask,
+      startFocus,
+      startWithFeedback,
+    ],
+  );
+
   useEffect(() => {
     const pendingTaskId = pendingStartTaskIdRef.current;
 
@@ -179,18 +214,18 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    if (status !== "idle" || sessionType !== "work" || !hasValidActiveTask) {
+    if (isFocusing || !hasValidActiveTask) {
       return;
     }
 
     pendingStartTaskIdRef.current = null;
-    startWithFeedback();
+    startWithFeedback(startFocus);
   }, [
     activeTaskId,
     hasValidActiveTask,
-    sessionType,
+    isFocusing,
+    startFocus,
     startWithFeedback,
-    status,
   ]);
 
   const closeNotification = useCallback(() => setFinishedSession(null), []);
@@ -218,7 +253,11 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
         cyclesBeforeLongBreak: settings.cyclesBeforeLongBreak,
       }}
     >
-      {children}
+      <StartOnTaskContext.Provider
+        value={isFocusing ? undefined : startOnTask}
+      >
+        {children}
+      </StartOnTaskContext.Provider>
 
       {/* Not after a skip or a reset: what it offers would be out of date */}
       {finishedSession && finishedSession.type !== sessionType && (
@@ -250,6 +289,14 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
       )}
     </PomodoroContext.Provider>
   );
+}
+
+/**
+ * Starts a focus session on a task. Undefined while one is under way: it must
+ * be finished, reset or skipped first.
+ */
+export function useStartOnTask() {
+  return useContext(StartOnTaskContext);
 }
 
 export function usePomodoroContext() {

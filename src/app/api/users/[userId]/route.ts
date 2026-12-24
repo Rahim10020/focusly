@@ -183,8 +183,10 @@ async function getHandler(
     return Errors.notFound("User not found");
   }
 
-  // Only the owner sees the stats they chose to hide
-  const stats = (await getUserStats(userId)) as VisibleStats | null;
+  // Friends only, and without the stats that the owner chose to hide
+  const stats = isFriend
+    ? ((await getUserStats(userId)) as VisibleStats | null)
+    : null;
   if (stats) {
     for (const field of Object.keys(stats) as (keyof VisibleStats)[]) {
       if (visibilityMap.get(field) === false) stats[field] = null;

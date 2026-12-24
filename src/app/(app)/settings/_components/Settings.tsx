@@ -251,10 +251,14 @@ export default function Settings({
               <div>
                 <h3 className="font-normal text-xl">Browser Notifications</h3>
                 <p className="text-xs text-muted-foreground">
-                  {permission === "granted" ? "Enabled" : "Not enabled"}
+                  {permission === "granted" && "Enabled"}
+                  {permission === "default" && "Not enabled"}
+                  {permission === "denied" &&
+                    "Blocked: allow notifications for this site in your browser"}
                 </p>
               </div>
-              {permission !== "granted" && (
+              {/* Once blocked, the browser does not ask again */}
+              {permission === "default" && (
                 <button
                   onClick={requestPermission}
                   className="px-3 py-1 rounded-md bg-primary text-white text-sm"

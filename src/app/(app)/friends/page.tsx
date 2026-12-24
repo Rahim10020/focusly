@@ -108,6 +108,7 @@ export default function FriendsPage() {
       setFriends(acceptedFriends);
     } catch (err) {
       console.error("Error fetching friends:", err);
+      actionError("Failed to load your friends. Please reload the page.");
     }
   };
 

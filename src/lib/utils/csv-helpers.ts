@@ -74,7 +74,8 @@ export const generateCSVContent = (rows: string[][]): string => {
  * @returns {Blob} CSV file as Blob
  */
 export const createCSVBlob = (content: string): Blob => {
-  return new Blob([content], { type: "text/csv;charset=utf-8;" });
+  // The mark at the start tells Excel to read the accents as UTF-8
+  return new Blob(["\uFEFF", content], { type: "text/csv;charset=utf-8;" });
 };
 
 /**

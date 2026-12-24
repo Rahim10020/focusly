@@ -16,6 +16,7 @@ import {
   mapDbSessionToSession,
 } from "@/lib/supabase/mappers";
 import { claimAccountStorage } from "@/lib/utils/accountStorage";
+import { PendingWrites } from "@/lib/utils/pendingWrites";
 import { retryWithBackoff } from "@/lib/utils/retry";
 import { useAppToast } from "./useAppToast";
 
@@ -65,6 +66,7 @@ export function useStats(tasks: Task[] = NO_TASKS): UseStatsReturn {
   const [error, setError] = useState<string | null>(null);
   // A slow answer must not replace the one of a newer request
   const latestSyncRef = useRef(0);
+  const [pendingWrites] = useState(() => new PendingWrites());
 
   // Totals and streak always come from the sessions themselves, so they are
   // the same on every device.
@@ -86,7 +88,7 @@ export function useStats(tasks: Task[] = NO_TASKS): UseStatsReturn {
     setLoading(true);
     setError(null);
 
-    try {
+    const readRows = async () => {
       const rows: Record<string, any>[] = [];
       // Supabase caps every answer at 1000 rows: read page by page
       for (let from = 0; ; from += SESSIONS_PAGE_SIZE) {
@@ -103,8 +105,12 @@ export function useStats(tasks: Task[] = NO_TASKS): UseStatsReturn {
         );
         if (sessionsError) throw sessionsError;
         rows.push(...(data || []));
-        if (!data || data.length < SESSIONS_PAGE_SIZE) break;
+        if (!data || data.length < SESSIONS_PAGE_SIZE) return rows;
       }
+    };
+
+    try {
+      const rows = await pendingWrites.read(readRows);
       if (isLatest()) setSessions(rows.map((s) => mapDbSessionToSession(s)));
     } catch (err) {
       console.error("Failed to sync stats from Supabase:", err);
@@ -112,7 +118,7 @@ export function useStats(tasks: Task[] = NO_TASKS): UseStatsReturn {
     } finally {
       if (isLatest()) setLoading(false);
     }
-  }, [session?.user?.id]);
+  }, [session?.user?.id, pendingWrites]);
 
   // Load the account's sessions: device copy first, then the database
   useEffect(() => {
@@ -140,8 +146,10 @@ export function useStats(tasks: Task[] = NO_TASKS): UseStatsReturn {
           if (!supabaseClient) return;
           const dbData = mapSessionToDbInsert(newSession, session.user.id);
           const save = (row: ReturnType<typeof mapSessionToDbInsert>) =>
-            retryWithBackoff(async () =>
-              supabaseClient.from("sessions").insert(row as any),
+            pendingWrites.track(
+              retryWithBackoff(async () =>
+                supabaseClient.from("sessions").insert(row as any),
+              ),
             );
           let { error: insertError } = await save(dbData);
           if (insertError?.code === FOREIGN_KEY_VIOLATION) {
@@ -155,7 +163,7 @@ export function useStats(tasks: Task[] = NO_TASKS): UseStatsReturn {
         }
       }
     },
-    [session?.user?.id, actionError],
+    [session?.user?.id, actionError, pendingWrites],
   );
 
   /**

@@ -113,7 +113,15 @@ class Logger {
       }
     }
 
-    if (!this.isDevelopment && typeof window !== "undefined") {
+    // The host keeps what the server prints: without it, a failure in
+    // production leaves no trace
+    if (!this.isDevelopment && typeof window === "undefined") {
+      if (level === "error") console.error(formattedMessage);
+      if (level === "warn") console.warn(formattedMessage);
+    }
+
+    // Only the errors: the rest would be reported as errors too
+    if (!this.isDevelopment && typeof window !== "undefined" && error) {
       try {
         Sentry.captureException(error, {
           level: "error",

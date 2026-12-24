@@ -5,6 +5,7 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { CaretDownMdIcon } from "@/components/shared/icons";
 import {
   Task,
@@ -94,10 +95,12 @@ export default function TaskDetailsModal(props: TaskDetailsModalProps) {
     });
   };
 
-  if (!task) return null;
+  if (!task || typeof document === "undefined") return null;
 
+  // Out of the page: inside a task of the list, the form would move with it
+  // when dragged, and stay behind the header
   if (isMobile) {
-    return <MobileTaskEditPage {...props} />;
+    return createPortal(<MobileTaskEditPage {...props} />, document.body);
   }
 
   const modalClasses = isFullScreen
@@ -107,7 +110,7 @@ export default function TaskDetailsModal(props: TaskDetailsModalProps) {
     ? "w-full h-full bg-card border-0 rounded-none shadow-none overflow-y-auto"
     : "w-full max-w-2xl max-h-[90vh] bg-card border border-border rounded-2xl shadow-2xl overflow-hidden flex flex-col";
 
-  return (
+  return createPortal(
     <div className={modalClasses}>
       <div className={contentClasses}>
         <TaskModalHeader
@@ -237,6 +240,7 @@ export default function TaskDetailsModal(props: TaskDetailsModalProps) {
           isValid={!!title.trim()}
         />
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

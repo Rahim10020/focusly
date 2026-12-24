@@ -104,7 +104,8 @@ export default function CalendarView({
   };
 
   const handleQuickAddTask = async () => {
-    if (!newTaskTitle.trim() || !quickAddDate || !onCreateTask) return;
+    if (creating || !newTaskTitle.trim()) return;
+    if (!quickAddDate || !onCreateTask) return;
 
     setCreating(true);
     try {

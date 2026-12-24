@@ -11,7 +11,11 @@ import TaskViewModal from "@/app/(app)/tasks/_components/modals/TaskViewModal";
 import { useSound } from "@/hooks/useSound";
 import { CheckIcon } from "@/components/shared/icons";
 import { RecurrenceService } from "@/lib/domain/services/RecurrenceService";
-import { DragHorizontalIcon, TrashEmptyIcon } from "@/components/shared/icons";
+import {
+  DragHorizontalIcon,
+  TimerIcon,
+  TrashEmptyIcon,
+} from "@/components/shared/icons";
 import EditPencilIcon from "@/components/shared/icons/EditPencilIcon";
 import { TaskCheckbox } from "./TaskCheckbox";
 
@@ -33,6 +37,8 @@ interface TaskItemProps {
   dragHandleProps?: HTMLAttributes<HTMLDivElement>;
   isSelected?: boolean;
   onToggleSelection?: (taskId: string) => void;
+  /** Left out while no focus session can start on the task */
+  onStartFocus?: (taskId: string) => void;
 }
 
 /**
@@ -55,6 +61,7 @@ function TaskItem({
   dragHandleProps,
   isSelected,
   onToggleSelection,
+  onStartFocus,
 }: TaskItemProps) {
   const [showDetails, setShowDetails] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -242,6 +249,18 @@ function TaskItem({
           >
             <TrashEmptyIcon size={16} />
           </Button>
+
+          {/* Start a focus session */}
+          {!task.completed && onStartFocus && (
+            <Button
+              size="sm"
+              onClick={() => onStartFocus(task.id)}
+              className="md:opacity-0 md:group-hover:opacity-100 transition-all"
+            >
+              <TimerIcon size={16} />
+              Start focus
+            </Button>
+          )}
 
           {/* Set Active / Unset */}
           {!task.completed && !isActive && (

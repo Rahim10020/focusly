@@ -46,6 +46,11 @@ export interface TaskStats {
  * Centralized Task Service
  * All task-related business logic in one place
  */
+/** Whether the timer can run on a task: neither finished nor cancelled */
+export function canFocusOn(task: Task): boolean {
+  return !task.completed && task.status !== "cancelled";
+}
+
 export class TaskService {
   /**
    * Categorize tasks into all possible groupings

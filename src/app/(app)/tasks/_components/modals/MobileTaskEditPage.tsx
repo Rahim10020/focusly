@@ -60,14 +60,14 @@ export default function MobileTaskEditPage({ task, onClose, onUpdate, onAddSubTa
     });
 
   return (
-    <div className="-mx-6 -my-8 min-h-[calc(100vh-4rem)] bg-card flex flex-col">
+    <div className="fixed inset-0 z-50 bg-card flex flex-col">
       <div className="border-b border-border px-4 py-3">
         <button type="button" onClick={onClose} className="flex items-center gap-2 text-foreground" aria-label="Back to tasks">
           <ArrowLeftLgIcon size={20} /> <span className="font-semibold">Edit Task</span>
         </button>
       </div>
       <TaskModalHeader isEditing isFullScreen={false} onFullScreenToggle={() => {}} showFullScreenToggle={false} showCloseButton={false} onClose={onClose} />
-      <div className="flex-1 p-4 space-y-8 overflow-y-auto">
+      <div className="flex-1 min-h-0 p-4 space-y-8 overflow-y-auto">
         <TaskFormContent title={title} priority={priority} startDate={startDate} dueDate={dueDate} startTime={startTime} endTime={endTime} estimatedDuration={estimatedDuration} isRecurring={isRecurring} recurrencePattern={recurrencePattern} recurrenceInterval={recurrenceInterval} recurrenceDaysOfWeek={recurrenceDaysOfWeek} recurrenceEndDate={recurrenceEndDate} onTitleChange={setTitle} onPriorityChange={setPriority} onStartDateChange={setStartDate} onDueDateChange={setDueDate} onStartTimeChange={setStartTime} onEndTimeChange={setEndTime} onDurationChange={setEstimatedDuration} onIsRecurringChange={setIsRecurring} onRecurrencePatternChange={setRecurrencePattern} onRecurrenceIntervalChange={setRecurrenceInterval} onRecurrenceDaysOfWeekChange={setRecurrenceDaysOfWeek} onRecurrenceEndDateChange={setRecurrenceEndDate} />
         <MobileTaskOptions selectedSubDomain={selectedSubDomain} onSubDomainChange={setSelectedSubDomain} subTasks={subTasks} onSubTasksChange={handleSubTasksChange} />
         <TaskMetaInfo createdAt={task.createdAt} completedAt={task.completedAt} pomodoroCount={task.pomodoroCount} />

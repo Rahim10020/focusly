@@ -13,6 +13,7 @@ import {
   CategorizedTasks,
   TaskStats,
 } from "@/lib/domain/services";
+import { canFocusOn } from "@/lib/domain/services/TaskService";
 import { CreateTaskInput } from "@/types/task-input";
 import { getSupabaseClientOrNull } from "@/lib/supabase/client";
 import {
@@ -24,6 +25,7 @@ import {
 import { RecurrenceService } from "@/lib/domain/services/RecurrenceService";
 import { claimAccountStorage } from "@/lib/utils/accountStorage";
 import { createId } from "@/lib/utils/id";
+import { PendingWrites } from "@/lib/utils/pendingWrites";
 import { retryWithBackoff } from "@/lib/utils/retry";
 import { useAppToast } from "./useAppToast";
 
@@ -106,6 +108,7 @@ export function useTasks(): UseTasksReturn {
 
   // A slow answer must not replace the one of a newer request
   const latestLoadRef = useRef(0);
+  const [pendingWrites] = useState(() => new PendingWrites());
 
   // Always-fresh mirror of tasks for rollback snapshots
   const tasksRef = useRef<Task[]>(tasks);
@@ -114,8 +117,8 @@ export function useTasks(): UseTasksReturn {
   }, [tasks]);
 
   // Initialize from localStorage on mount
-  // A completed task can never stay selectable as active: a stale
-  // ACTIVE_TASK id pointing to a completed (or missing) task is cleared.
+  // A task that is over can never stay selectable as active: a stale
+  // ACTIVE_TASK id pointing to a completed, cancelled or missing task is cleared.
   useEffect(() => {
     if (session?.user?.id) claimAccountStorage(session.user.id);
 
@@ -128,7 +131,7 @@ export function useTasks(): UseTasksReturn {
         setActiveTaskId(null);
       } else if (localTasks) {
         const activeTask = localTasks.find((t) => t.id === localActiveId);
-        if (!activeTask || activeTask.completed) {
+        if (!activeTask || !canFocusOn(activeTask)) {
           StorageService.removeLocal("ACTIVE_TASK");
           setActiveTaskId(null);
         } else {
@@ -173,11 +176,13 @@ export function useTasks(): UseTasksReturn {
     setError(null);
 
     try {
-      const { data, error: err } = await retryWithBackoff(async () => {
-        return supabaseClient.rpc("get_tasks_with_subtasks", {
-          p_user_id: session.user.id,
-        });
-      });
+      const { data, error: err } = await pendingWrites.read(() =>
+        retryWithBackoff(async () => {
+          return supabaseClient.rpc("get_tasks_with_subtasks", {
+            p_user_id: session.user.id,
+          });
+        }),
+      );
 
       if (err) throw err;
       if (data && isLatest()) {
@@ -189,7 +194,7 @@ export function useTasks(): UseTasksReturn {
           const activeTask = mappedTasks.find(
             (t) => t.id === storedActiveId,
           );
-          if (!activeTask || activeTask.completed) {
+          if (!activeTask || !canFocusOn(activeTask)) {
             StorageService.removeLocal("ACTIVE_TASK");
             setActiveTaskId(null);
           }
@@ -201,7 +206,7 @@ export function useTasks(): UseTasksReturn {
     } finally {
       if (isLatest()) setLoading(false);
     }
-  }, [session?.user?.id]);
+  }, [session?.user?.id, pendingWrites]);
 
   /**
    * Save a new task and its subtasks (guests only keep it on the device)
@@ -294,7 +299,7 @@ export function useTasks(): UseTasksReturn {
       setTasks((prev) => [...prev, newTask]);
       setLastAddedTaskId(newTask.id);
 
-      const saved = await saveNewTask(newTask);
+      const saved = await pendingWrites.track(saveNewTask(newTask));
       if (!saved) {
         // Rollback the optimistic update
         setTasks((prev) => prev.filter((t) => t.id !== newTask.id));
@@ -303,7 +308,7 @@ export function useTasks(): UseTasksReturn {
       }
       return newTask.id;
     },
-    [tasks, saveNewTask, actionError],
+    [tasks, saveNewTask, actionError, pendingWrites],
   );
 
   /**
@@ -323,12 +328,12 @@ export function useTasks(): UseTasksReturn {
       tasksRef.current = [...tasksRef.current, nextTask];
       setTasks((prev) => [...prev, nextTask]);
 
-      if (!(await saveNewTask(nextTask))) {
+      if (!(await pendingWrites.track(saveNewTask(nextTask)))) {
         setTasks((prev) => prev.filter((t) => t.id !== nextTask.id));
         actionError("Failed to create the next occurrence");
       }
     },
-    [saveNewTask, actionError],
+    [saveNewTask, actionError, pendingWrites],
   );
 
   /**
@@ -386,8 +391,11 @@ export function useTasks(): UseTasksReturn {
       setTasks((prev) =>
         prev.map((t) => (t.id === taskId ? { ...t, ...normalizedUpdates } : t)),
       );
-      if (normalizedUpdates.completed) {
-        // The timer must not keep counting for a finished task
+      if (
+        normalizedUpdates.completed ||
+        normalizedUpdates.status === "cancelled"
+      ) {
+        // The timer must not keep counting for a task that is over
         setActiveTaskId((prev) => (prev === taskId ? null : prev));
       }
 
@@ -398,12 +406,14 @@ export function useTasks(): UseTasksReturn {
           // Mapper les propriétés vers le format de la base de données
           const dbUpdates = mapTaskUpdateToDb(normalizedUpdates);
 
-          const { error } = await writeTask(dbUpdates, (payload) =>
-            supabaseClient
-              .from("tasks")
-              .update(payload)
-              .eq("id", taskId)
-              .eq("user_id", session.user.id),
+          const { error } = await pendingWrites.track(
+            writeTask(dbUpdates, (payload) =>
+              supabaseClient
+                .from("tasks")
+                .update(payload)
+                .eq("id", taskId)
+                .eq("user_id", session.user.id),
+            ),
           );
           if (error) {
             throw error;
@@ -425,7 +435,7 @@ export function useTasks(): UseTasksReturn {
         await addNextOccurrence({ ...taskBefore, ...normalizedUpdates });
       }
     },
-    [session?.user?.id, actionError, addNextOccurrence],
+    [session?.user?.id, actionError, addNextOccurrence, pendingWrites],
   );
 
   /**
@@ -433,8 +443,7 @@ export function useTasks(): UseTasksReturn {
    */
   const deleteTask = useCallback(
     async (taskId: string) => {
-      // Snapshot for rollback
-      const previousTasks = tasksRef.current;
+      const deletedTask = tasksRef.current.find((t) => t.id === taskId);
 
       // Optimistic delete
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
@@ -445,25 +454,27 @@ export function useTasks(): UseTasksReturn {
         try {
           const supabaseClient = getSupabaseClientOrNull();
           if (!supabaseClient) return;
-          const { error } = await retryWithBackoff(async () => {
-            return supabaseClient
-              .from("tasks")
-              .delete()
-              .eq("id", taskId)
-              .eq("user_id", session.user.id);
-          });
+          const { error } = await pendingWrites.track(
+            retryWithBackoff(async () => {
+              return supabaseClient
+                .from("tasks")
+                .delete()
+                .eq("id", taskId)
+                .eq("user_id", session.user.id);
+            }),
+          );
           if (error) {
             throw error;
           }
         } catch (err) {
           console.error("Failed to delete task:", err);
-          // Rollback the optimistic delete
-          setTasks(previousTasks);
+          // Bring this task back only: others may be gone meanwhile
+          if (deletedTask) setTasks((prev) => [...prev, deletedTask]);
           actionError("Failed to delete task");
         }
       }
     },
-    [session?.user?.id, actionError],
+    [session?.user?.id, actionError, pendingWrites],
   );
 
   /**
@@ -526,11 +537,13 @@ export function useTasks(): UseTasksReturn {
         try {
           const supabaseClient = getSupabaseClientOrNull();
           if (!supabaseClient) return;
-          const { error } = await retryWithBackoff(async () => {
-            return supabaseClient
-              .from("subtasks")
-              .insert(mapSubTaskToDbInsert(newSubTask, taskId) as any);
-          });
+          const { error } = await pendingWrites.track(
+            retryWithBackoff(async () => {
+              return supabaseClient
+                .from("subtasks")
+                .insert(mapSubTaskToDbInsert(newSubTask, taskId) as any);
+            }),
+          );
           if (error) {
             throw error;
           }
@@ -552,7 +565,17 @@ export function useTasks(): UseTasksReturn {
         }
       }
     },
-    [tasks, session?.user?.id, actionError],
+    [tasks, session?.user?.id, actionError, pendingWrites],
+  );
+
+  /** After a failure: the rest of the list may have changed meanwhile */
+  const restoreSubTasks = useCallback(
+    (taskId: string, subTasks: Task["subTasks"]) => {
+      setTasks((prev) =>
+        prev.map((t) => (t.id === taskId ? { ...t, subTasks } : t)),
+      );
+    },
+    [],
   );
 
   /**
@@ -560,7 +583,9 @@ export function useTasks(): UseTasksReturn {
    */
   const toggleSubTask = useCallback(
     async (taskId: string, subTaskId: string) => {
-      const previousTasks = tasksRef.current;
+      const previousSubTasks = tasksRef.current.find(
+        (t) => t.id === taskId,
+      )?.subTasks;
 
       const updated = (task: Task) => ({
         ...task,
@@ -584,29 +609,31 @@ export function useTasks(): UseTasksReturn {
           const task = updated(tasksRef.current.find((t) => t.id === taskId)!);
           const subTask = (task.subTasks || []).find((st) => st.id === subTaskId);
           if (!subTask) return;
-          const { error } = await retryWithBackoff(async () => {
-            return supabaseClient
-              .from("subtasks")
-              .update({
-                completed: subTask.completed,
-                completed_at: subTask.completedAt
-                  ? new Date(subTask.completedAt).toISOString()
-                  : null,
-              })
-              .eq("id", subTaskId)
-              .eq("task_id", taskId);
-          });
+          const { error } = await pendingWrites.track(
+            retryWithBackoff(async () => {
+              return supabaseClient
+                .from("subtasks")
+                .update({
+                  completed: subTask.completed,
+                  completed_at: subTask.completedAt
+                    ? new Date(subTask.completedAt).toISOString()
+                    : null,
+                })
+                .eq("id", subTaskId)
+                .eq("task_id", taskId);
+            }),
+          );
           if (error) {
             throw error;
           }
         } catch (err) {
           console.error("Failed to toggle subtask:", err);
-          setTasks(previousTasks);
+          restoreSubTasks(taskId, previousSubTasks);
           actionError("Failed to toggle subtask");
         }
       }
     },
-    [session?.user?.id, actionError],
+    [session?.user?.id, actionError, pendingWrites, restoreSubTasks],
   );
 
   /**
@@ -614,7 +641,9 @@ export function useTasks(): UseTasksReturn {
    */
   const deleteSubTask = useCallback(
     async (taskId: string, subTaskId: string) => {
-      const previousTasks = tasksRef.current;
+      const previousSubTasks = tasksRef.current.find(
+        (t) => t.id === taskId,
+      )?.subTasks;
 
       setTasks((prev) =>
         prev.map((t) =>
@@ -633,24 +662,26 @@ export function useTasks(): UseTasksReturn {
         try {
           const supabaseClient = getSupabaseClientOrNull();
           if (!supabaseClient) return;
-          const { error } = await retryWithBackoff(async () => {
-            return supabaseClient
-              .from("subtasks")
-              .delete()
-              .eq("id", subTaskId)
-              .eq("task_id", taskId);
-          });
+          const { error } = await pendingWrites.track(
+            retryWithBackoff(async () => {
+              return supabaseClient
+                .from("subtasks")
+                .delete()
+                .eq("id", subTaskId)
+                .eq("task_id", taskId);
+            }),
+          );
           if (error) {
             throw error;
           }
         } catch (err) {
           console.error("Failed to delete subtask:", err);
-          setTasks(previousTasks);
+          restoreSubTasks(taskId, previousSubTasks);
           actionError("Failed to delete subtask");
         }
       }
     },
-    [session?.user?.id, actionError],
+    [session?.user?.id, actionError, pendingWrites, restoreSubTasks],
   );
 
   /**
@@ -688,12 +719,14 @@ export function useTasks(): UseTasksReturn {
         try {
           const supabaseClient = getSupabaseClientOrNull();
           if (!supabaseClient) return;
-          const { data, error } = await retryWithBackoff(async () => {
-            return supabaseClient.rpc("bulk_update_task_order", {
-              p_user_id: session.user.id,
-              p_task_orders: reordered.map(({ id, order }) => ({ id, order })),
-            });
-          });
+          const { data, error } = await pendingWrites.track(
+            retryWithBackoff(async () => {
+              return supabaseClient.rpc("bulk_update_task_order", {
+                p_user_id: session.user.id,
+                p_task_orders: reordered.map(({ id, order }) => ({ id, order })),
+              });
+            }),
+          );
           // This function reports its own failures in the answer
           const failure = (data as { success?: boolean; error?: string }) || {};
           if (error || failure.success === false) {
@@ -706,7 +739,7 @@ export function useTasks(): UseTasksReturn {
         }
       }
     },
-    [tasks, session?.user?.id, actionError],
+    [tasks, session?.user?.id, actionError, pendingWrites],
   );
 
   /**

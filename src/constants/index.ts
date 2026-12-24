@@ -23,7 +23,7 @@ export { STORAGE_KEYS } from "./storage";
 export type { StorageKey } from "./storage";
 
 // Navigation
-export { ROUTES, DYNAMIC_ROUTES } from "./routes";
+export { ROUTES, DYNAMIC_ROUTES, SITE_URL } from "./routes";
 export type { Route } from "./routes";
 
 // Caching

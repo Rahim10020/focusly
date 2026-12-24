@@ -6,6 +6,7 @@ import Modal from "@/components/shared/Modal";
 import Button from "@/components/ui/Button";
 import { SearchMagnifyingGlassIcon } from "@/components/shared/icons";
 import { ROUTES } from "@/constants/routes";
+import { canFocusOn } from "@/lib/domain/services/TaskService";
 import type { Task } from "@/types";
 
 interface TaskSelectionModalProps {
@@ -26,7 +27,7 @@ export default function TaskSelectionModal({
   const router = useRouter();
 
   const activeTasks = useMemo(
-    () => tasks.filter((task) => !task.completed),
+    () => tasks.filter(canFocusOn),
     [tasks],
   );
   const hasValidInitialSelection = activeTaskId

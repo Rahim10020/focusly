@@ -33,8 +33,8 @@ export default function SignUp() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (event === "SIGNED_IN" && session?.user?.email_confirmed_at) {
-        // L'email a été vérifié, rediriger vers signin
-        router.push(ROUTES.SIGN_IN);
+        // L'email a été vérifié et la session est ouverte
+        router.push(ROUTES.HOME);
       }
     });
 
@@ -100,6 +100,7 @@ export default function SignUp() {
                 onClick={async () => {
                   try {
                     setLoading(true);
+                    setError("");
                     const supabase = getSupabaseClient();
                     const baseUrl = window.location.origin;
                     const emailRedirectTo = new URL(
@@ -133,6 +134,7 @@ export default function SignUp() {
                 )}
               </button>
             </p>
+            {error && <p className="mt-2 text-sm text-error">{error}</p>}
           </div>
           <div className="mt-6">
             <Button

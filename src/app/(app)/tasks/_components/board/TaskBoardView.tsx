@@ -30,6 +30,7 @@ interface TaskBoardViewProps {
   onClearSelection?: () => void;
   onBulkComplete?: () => void;
   onBulkDelete?: () => void;
+  onStartFocus?: (taskId: string) => void;
 }
 
 /**
@@ -48,6 +49,7 @@ export default function TaskBoardView({
   onEditTask,
   selectedTaskIds,
   onToggleSelection,
+  onStartFocus,
 }: TaskBoardViewProps) {
   const columns: { id: TaskStatus; title: string; color: string }[] = [
     {
@@ -155,6 +157,7 @@ export default function TaskBoardView({
                         onDelete={onDelete}
                         isSelected={selectedTaskIds?.has(task.id)}
                         onToggleSelection={onToggleSelection}
+                        onStartFocus={onStartFocus}
                       />
                     );
                   })

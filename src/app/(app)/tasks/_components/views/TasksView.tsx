@@ -61,6 +61,8 @@ interface TasksViewProps {
   showSortOptions?: boolean;
   /** Tasks shown in each tab of the list before "View more" */
   previewCount?: number;
+  /** Offers a focus session on each task that can have one */
+  onStartFocus?: (taskId: string) => void;
 }
 
 /** Available view types for task display */
@@ -79,10 +81,17 @@ export default function TasksView(props: TasksViewProps) {
       : "default";
   });
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(
-    new Set(),
+  const [checkedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
+  // A task deleted since then is not selected anymore
+  const selectedTaskIds = useMemo(
+    () =>
+      new Set(
+        props.tasks.flatMap(({ id }) => (checkedTaskIds.has(id) ? [id] : [])),
+      ),
+    [props.tasks, checkedTaskIds],
   );
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+  // The actions on a selection are part of these options
   const showSortOptions = props.showSortOptions ?? true;
 
   const filteredTasks = useMemo(() => {
@@ -352,7 +361,7 @@ export default function TasksView(props: TasksViewProps) {
               searchQuery={searchQuery}
               lastAddedTaskId={props.lastAddedTaskId}
               selectedTaskIds={selectedTaskIds}
-              onToggleSelection={toggleTaskSelection}
+              onToggleSelection={showSortOptions ? toggleTaskSelection : undefined}
               onSelectAll={selectAllVisible}
               onClearSelection={clearSelection}
               onBulkComplete={handleBulkComplete}
@@ -366,7 +375,7 @@ export default function TasksView(props: TasksViewProps) {
               sortTasks={sortTasks}
               searchQuery={searchQuery}
               selectedTaskIds={selectedTaskIds}
-              onToggleSelection={toggleTaskSelection}
+              onToggleSelection={showSortOptions ? toggleTaskSelection : undefined}
               onSelectAll={selectAllVisible}
               onClearSelection={clearSelection}
               onBulkComplete={handleBulkComplete}

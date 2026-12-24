@@ -27,6 +27,8 @@ interface TaskBoardCardProps {
   onDelete: (taskId: string) => void;
   isSelected?: boolean;
   onToggleSelection?: (taskId: string) => void;
+  /** Left out while no focus session can start on the task */
+  onStartFocus?: (taskId: string) => void;
 }
 
 export function TaskBoardCard({
@@ -41,6 +43,7 @@ export function TaskBoardCard({
   onDelete,
   isSelected,
   onToggleSelection,
+  onStartFocus,
 }: TaskBoardCardProps) {
   const isDone = task.status === "done" || task.completed;
   const isOverdue =
@@ -183,6 +186,15 @@ export function TaskBoardCard({
         >
           Edit
         </Button>
+        {!task.completed && onStartFocus && (
+          <Button
+            size="sm"
+            onClick={() => onStartFocus(task.id)}
+            className="text-xs"
+          >
+            Start focus
+          </Button>
+        )}
         {!isActive && !task.completed && (
           <Button
             variant="ghost"
