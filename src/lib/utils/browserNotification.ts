@@ -11,17 +11,27 @@ export function canShowBrowserNotification(): boolean {
 }
 
 /**
+ * Whether the user is looking at the app now, and will see what it shows.
+ */
+export function isAppInFront(): boolean {
+  return !document.hidden && document.hasFocus();
+}
+
+/**
  * Shows a browser notification when the permission was given.
  * Never throws: Chrome on Android refuses `new Notification()`, in which case
  * the notification goes through the service worker.
+ * The system decides on its colors and shape: only the texts and the icon are
+ * ours.
  *
  * @returns Whether the notification was shown
  */
 export async function showBrowserNotification(
   title: string,
-  options?: NotificationOptions,
+  customOptions?: NotificationOptions,
 ): Promise<boolean> {
   if (!canShowBrowserNotification()) return false;
+  const options = { icon: "/icon-192.png", ...customOptions };
 
   try {
     const notification = new Notification(title, options);
