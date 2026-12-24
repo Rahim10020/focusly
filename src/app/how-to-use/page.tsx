@@ -89,8 +89,8 @@ export default function HowToUsePage() {
                       Start the Timer
                     </h3>
                     <p className="text-muted-foreground mb-3">
-                      Select a task from your list and click the play button to
-                      start a Pomodoro session.
+                      Click &quot;Start focus&quot; on a task of the Tasks page,
+                      or pick your active task on Home and press Start.
                     </p>
                     <ul className="list-disc list-inside space-y-1 text-muted-foreground">
                       <li>The timer will run for 25 minutes of focused work</li>
@@ -241,14 +241,14 @@ export default function HowToUsePage() {
                 </CardHeader>
                 <CardContent className="space-y-4 text-muted-foreground">
                   <p>
-                    The timer sits on the Home page so you can start a focus
-                    block from anywhere. Pick the active task, press play, and
-                    Focusly does the rest.
+                    The timer sits on the Home and Tasks pages, and keeps
+                    running on all the others. Pick the active task, press
+                    Start, and Focusly does the rest.
                   </p>
                   <ul className="list-disc list-inside space-y-2">
                     <li>
-                      <strong>Simple controls:</strong> Play/Pause, Skip, and
-                      Reset buttons are always visible.
+                      <strong>Simple controls:</strong> Start or Pause at any
+                      time, and Skip or Reset once a session has begun.
                     </li>
                     <li>
                       <strong>Auto-start:</strong> Turn on automatic work/break
@@ -263,8 +263,8 @@ export default function HowToUsePage() {
                       chimes for work start/end so you never miss a break.
                     </li>
                     <li>
-                      <strong>Visual ring:</strong> The progress circle shows
-                      how much time is left at a glance.
+                      <strong>Visual ring:</strong> On Home, the progress circle
+                      shows how much time is left at a glance.
                     </li>
                   </ul>
                 </CardContent>

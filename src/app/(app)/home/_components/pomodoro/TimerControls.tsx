@@ -16,6 +16,7 @@ import Button from "@/components/ui/Button";
  * @property {function} onPause - Callback to pause the timer
  * @property {function} onReset - Callback to reset the timer to initial state
  * @property {function} onSkip - Callback to skip the current session
+ * @property {'sm' | 'lg'} [size] - Size of the buttons
  */
 interface TimerControlsProps {
   status: TimerStatus;
@@ -23,6 +24,7 @@ interface TimerControlsProps {
   onPause: () => void;
   onReset: () => void;
   onSkip: () => void;
+  size?: "sm" | "lg";
 }
 
 /**
@@ -47,25 +49,28 @@ export default function TimerControls({
   onPause,
   onReset,
   onSkip,
+  size = "lg",
 }: TimerControlsProps) {
+  const mainButtonClassName = size === "lg" ? "min-w-[120px]" : "";
+
   return (
     <div className="flex items-center justify-center gap-3">
       {status === "running" ? (
-        <Button onClick={onPause} size="lg" className="min-w-[120px]">
+        <Button onClick={onPause} size={size} className={mainButtonClassName}>
           Pause
         </Button>
       ) : (
-        <Button onClick={onStart} size="lg" className="min-w-[120px]">
+        <Button onClick={onStart} size={size} className={mainButtonClassName}>
           {status === "paused" ? "Resume" : "Start"}
         </Button>
       )}
 
       {status !== "idle" && (
         <>
-          <Button onClick={onReset} variant="secondary" size="lg">
+          <Button onClick={onReset} variant="secondary" size={size}>
             Reset
           </Button>
-          <Button onClick={onSkip} variant="ghost" size="lg">
+          <Button onClick={onSkip} variant="ghost" size={size}>
             Skip
           </Button>
         </>

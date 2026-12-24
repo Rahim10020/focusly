@@ -33,6 +33,7 @@ interface TaskListProps {
   onBulkDelete?: () => void;
   /** Tasks shown in each tab before "View more"; all of them when left out */
   previewCount?: number;
+  onStartFocus?: (taskId: string) => void;
 }
 
 /** Available tab types for task categorization */
@@ -63,6 +64,7 @@ function TaskList({
   onBulkComplete: _onBulkComplete,
   onBulkDelete: _onBulkDelete,
   previewCount,
+  onStartFocus,
 }: TaskListProps) {
   const [activeTab, setActiveTab] = useState<TabType>("today");
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -225,9 +227,13 @@ function TaskList({
                   : ""
               } ${
                 dragOverIndex === index &&
+                draggedIndex !== null &&
                 draggedIndex !== index &&
                 activeTab !== "completed"
-                  ? "border-t-2 border-primary pt-2"
+                  ? // Where the task will land: a task going down goes below
+                    draggedIndex < index
+                    ? "border-b-2 border-primary pb-2"
+                    : "border-t-2 border-primary pt-2"
                   : ""
               }`}
             >
@@ -248,6 +254,7 @@ function TaskList({
                 }}
                 isSelected={selectedTaskIds?.has(task.id)}
                 onToggleSelection={onToggleSelection}
+                onStartFocus={onStartFocus}
               />
             </div>
           ))}

@@ -121,6 +121,7 @@ const secondsUntil = (endsAt: number) =>
  * @returns {'work' | 'break'} returns.sessionType - Type of current session
  * @returns {number} returns.completedCycles - Number of completed work/break cycles
  * @returns {Function} returns.start - Start or resume the timer
+ * @returns {Function} returns.startFocus - Start a whole focus session, ending a break
  * @returns {Function} returns.pause - Pause the timer
  * @returns {Function} returns.reset - Reset timer to initial state
  * @returns {Function} returns.skip - Skip the current session
@@ -377,6 +378,18 @@ export function usePomodoro(options: UsePomodoroOptions) {
     setStatus("running");
   }, [timeLeft]);
 
+  /** Start a whole focus session now, even while a break waits or runs */
+  const startFocus = useCallback(() => {
+    const now = Date.now();
+    setCanAutoStart(false);
+    setSessionType("work");
+    setTimeLeft(settings.workDuration);
+    setInitialTimeLeft(settings.workDuration);
+    setCurrentSessionStart(now);
+    setEndsAt(now + settings.workDuration * TIME_MS.SECOND);
+    setStatus("running");
+  }, [settings.workDuration]);
+
   // Auto-start breaks and pomodoros
   const shouldAutoStart =
     canAutoStart &&
@@ -427,6 +440,7 @@ export function usePomodoro(options: UsePomodoroOptions) {
     sessionType,
     completedCycles,
     start,
+    startFocus,
     pause,
     reset,
     skip,

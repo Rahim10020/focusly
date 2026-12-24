@@ -69,6 +69,10 @@ export function ProfileHeader({
                 ref={fileInputRef}
                 type="file"
                 accept="image/*"
+                // Otherwise choosing the same picture again does nothing
+                onClick={(event) => {
+                  event.currentTarget.value = "";
+                }}
                 onChange={onImageChange}
                 className="hidden"
               />

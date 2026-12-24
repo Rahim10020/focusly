@@ -35,7 +35,8 @@ export default function TaskTitleInput({
         <textarea
           ref={textAreaRef}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          // A title stays on one line, even if Enter is pressed
+          onChange={(e) => onChange(e.target.value.replace(/\n/g, " "))}
           placeholder={placeholder}
           autoFocus={autoFocus}
           rows={1}

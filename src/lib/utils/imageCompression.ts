@@ -74,6 +74,9 @@ export async function compressImage(
                     return;
                 }
 
+                // JPEG has no transparency: it would turn black
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, width, height);
                 // Draw the image on canvas with new dimensions
                 ctx.drawImage(img, 0, 0, width, height);
 

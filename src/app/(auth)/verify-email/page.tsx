@@ -1,103 +1,93 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
+import { useCallback, useEffect, useState, Suspense } from "react";
+import Link from "next/link";
+import type { EmailOtpType } from "@supabase/supabase-js";
 import { getSupabaseClientOrNull } from "@/lib/supabase/client";
 import { useRouter, useSearchParams } from "next/navigation";
 import Card, { CardContent } from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
+import Input from "@/components/ui/Input";
 import { ROUTES } from "@/constants";
 import { MyLoader } from "@/components/shared/MyLoader";
-import { WavyCheckIcon } from "@/components/shared/icons";
+import { WarningIcon, WavyCheckIcon } from "@/components/shared/icons";
+
+const VERIFIED_MESSAGE =
+  "Your email has been verified successfully! You can now use Focusly.";
+const REDIRECT_DELAY_MS = 3000;
 
 function VerifyEmailContent() {
+  const [status, setStatus] = useState<"checking" | "verified" | "failed">(
+    "checking",
+  );
   const [message, setMessage] = useState("Verification in progress...");
-  const [isVerified, setIsVerified] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isSending, setIsSending] = useState(false);
   const router = useRouter();
   const searchParams = useSearchParams();
   const token_hash = searchParams.get("token_hash");
   const type = searchParams.get("type");
-  const email = searchParams.get("email");
+  // Supabase only adds it once the email is confirmed
+  const code = searchParams.get("code");
+  const [email, setEmail] = useState(searchParams.get("email") ?? "");
 
   useEffect(() => {
-    const verifyEmail = async () => {
-      try {
-        const supabase = getSupabaseClientOrNull();
-        if (!supabase) {
-          setMessage("Supabase is not configured.");
-          setIsLoading(false);
-          return;
-        }
+    const isVerified = async (): Promise<boolean> => {
+      const supabase = getSupabaseClientOrNull();
+      if (!supabase) throw new Error("Supabase is not configured.");
 
-        // Si pas de token, vérifier si l'utilisateur est déjà connecté
-        if (!token_hash || !type) {
-          const {
-            data: { session },
-          } = await supabase.auth.getSession();
-
-          if (session?.user?.email_confirmed_at) {
-            setIsVerified(true);
-            setMessage(
-              "Your email has been verified successfully! Redirecting to sign in page...",
-            );
-            setTimeout(() => {
-              router.push(ROUTES.SIGN_IN);
-            }, 3000);
-          } else {
-            setMessage("No verification token found. Please check your email.");
-          }
-          setIsLoading(false);
-          return;
-        }
-
-        if (type === "signup" && token_hash) {
-          const { data, error } = await supabase.auth.verifyOtp({
-            type: "signup",
-            token_hash,
-          });
-
-          if (error) {
-            throw error;
-          }
-
-          // Vérifier que la session existe et que l'email est confirmé
-          if (data.session || data.user) {
-            setIsVerified(true);
-            setMessage(
-              "Your email has been verified successfully! Redirecting to sign in page...",
-            );
-
-            // Auto-redirect après 3 secondes
-            setTimeout(() => {
-              router.push(ROUTES.SIGN_IN);
-            }, 3000);
-          } else {
-            throw new Error("Verification failed");
-          }
-        }
-      } catch (error: unknown) {
-        const errorMessage =
-          error instanceof Error
-            ? error.message
-            : "Error verifying email. The link may have expired or is invalid.";
-        setMessage(errorMessage);
-        console.error("Verification error:", error);
-      } finally {
-        setIsLoading(false);
+      if (token_hash && type) {
+        const { data, error } = await supabase.auth.verifyOtp({
+          type: type as EmailOtpType,
+          token_hash,
+        });
+        if (error) throw error;
+        return Boolean(data.session || data.user);
       }
+
+      // The link may open in another browser than the one of the sign-up: the
+      // email is confirmed there too, only without a session
+      if (code) return true;
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      return Boolean(session?.user?.email_confirmed_at);
     };
 
-    verifyEmail();
-  }, [token_hash, type, router]);
+    isVerified()
+      .then((verified) => {
+        setStatus(verified ? "verified" : "failed");
+        setMessage(
+          verified
+            ? VERIFIED_MESSAGE
+            : "This link has expired or was already used. Enter your email to receive a new one.",
+        );
+      })
+      .catch((error: unknown) => {
+        console.error("Verification error:", error);
+        setStatus("failed");
+        setMessage(
+          error instanceof Error
+            ? error.message
+            : "Error verifying email. The link may have expired or is invalid.",
+        );
+      });
+  }, [token_hash, type, code]);
 
-  const handleContinue = () => {
-    router.push(ROUTES.SIGN_IN);
-  };
+  // Opens the app when the link also signed the user in
+  const handleContinue = useCallback(async () => {
+    const { data } = (await getSupabaseClientOrNull()?.auth.getSession()) ?? {};
+    router.push(data?.session ? ROUTES.HOME : ROUTES.SIGN_IN);
+  }, [router]);
 
-  const handleResend = async () => {
-    if (!email) return;
+  useEffect(() => {
+    if (status !== "verified") return;
+    const timer = setTimeout(handleContinue, REDIRECT_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [status, handleContinue]);
 
-    setIsLoading(true);
+  const handleResend = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setIsSending(true);
     try {
       const supabase = getSupabaseClientOrNull();
       if (!supabase) {
@@ -120,37 +110,55 @@ function VerifyEmailContent() {
     } catch {
       setMessage("Error sending email. Please try again.");
     } finally {
-      setIsLoading(false);
+      setIsSending(false);
     }
+  };
+
+  const titles = {
+    checking: "Email Verification...",
+    verified: "Email Verified!",
+    failed: "Email Not Verified",
   };
 
   return (
     <Card variant="none">
       <CardContent className="text-center">
         <div
-          className={`text-4xl flex justify-center mb-4 ${isVerified ? "text-green-500" : "text-yellow-500"}`}
+          className={`text-4xl flex justify-center mb-4 ${status === "verified" ? "text-green-500" : "text-yellow-500"}`}
         >
-          {isVerified ? <WavyCheckIcon /> : <MyLoader label="" />}
+          {status === "checking" && <MyLoader label="" />}
+          {status === "verified" && <WavyCheckIcon />}
+          {status === "failed" && <WarningIcon />}
         </div>
         <h2 className="text-2xl font-semibold mb-2 text-foreground">
-          {isVerified ? "Email Verified!" : "Email Verification..."}
+          {titles[status]}
         </h2>
         <p className="text-muted-foreground mb-6">{message}</p>
-        {isVerified ? (
-          <Button onClick={handleContinue} disabled={isLoading}>
-            Sign In
-          </Button>
-        ) : (
-          email && (
-            <Button
-              onClick={handleResend}
-              disabled={isLoading}
-              variant="primary"
-              className="mt-4"
-            >
-              {isLoading ? <MyLoader label="Sending" /> : "Resend Email"}
+        {status === "verified" && (
+          <Button onClick={handleContinue}>Continue</Button>
+        )}
+        {status === "failed" && (
+          <form onSubmit={handleResend} className="space-y-4">
+            <Input
+              type="email"
+              aria-label="Email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              noBorder={true}
+              placeholder="your@email.com"
+              className="placeholder:text-sm placeholder:text-text-subtle"
+            />
+            <Button type="submit" disabled={isSending} className="w-full">
+              {isSending ? <MyLoader label="Sending" /> : "Resend Email"}
             </Button>
-          )
+            <Link
+              href={ROUTES.SIGN_IN}
+              className="block text-sm text-primary hover:underline"
+            >
+              Back to Sign In
+            </Link>
+          </form>
         )}
       </CardContent>
     </Card>

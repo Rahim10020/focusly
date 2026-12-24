@@ -15,7 +15,8 @@ import { isShortcut } from "@/lib/utils/keyboard";
  * Props for the QuickAddTask component.
  */
 interface QuickAddTaskProps {
-  onAdd: (title: string) => void;
+  /** Resolves to null when the task could not be saved */
+  onAdd: (title: string) => Promise<string | null>;
   /** Custom placeholder text for the input */
   placeholder?: string;
   /** Key that opens the field from anywhere on the page */
@@ -47,12 +48,16 @@ export default function QuickAddTask({
     return () => window.removeEventListener("keydown", openOnShortcut);
   }, [shortcut]);
 
-  const handleSubmit = () => {
-    if (value.trim()) {
-      onAdd(value.trim());
-      setValue("");
-      setIsExpanded(false);
-    }
+  const handleSubmit = async () => {
+    const title = value.trim();
+    if (!title) return;
+    setValue("");
+    setIsExpanded(false);
+
+    if ((await onAdd(title)) !== null) return;
+    // Not saved: give the title back, unless another one is being typed
+    setValue((current) => current || title);
+    setIsExpanded(true);
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {

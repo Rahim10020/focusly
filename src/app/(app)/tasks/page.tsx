@@ -23,6 +23,8 @@ import { useTags } from "@/hooks/useTags";
 import { useAchievements } from "@/hooks/useAchievements";
 import { Task } from "@/types";
 import AchievementNotification from "@/app/(app)/home/_components/achievements/AchievementNotification";
+import PomodoroBar from "@/app/(app)/home/_components/pomodoro/PomodoroBar";
+import { useStartOnTask } from "@/app/(app)/home/_components/pomodoro/PomodoroProvider";
 import { ROUTES } from "@/constants";
 import { MyLoader } from "@/components/shared/MyLoader";
 import { AddPlusIcon } from "@/components/shared/icons";
@@ -67,6 +69,7 @@ function TasksPageContent() {
     reorderTasks,
   } = useTasksContext();
 
+  const startOnTask = useStartOnTask();
   const { tags } = useTags();
   const { sessions } = useStatsContext();
   const { announcedAchievement, dismissAnnouncement } = useAchievements({
@@ -75,9 +78,7 @@ function TasksPageContent() {
   });
 
   // Task handlers
-  const handleQuickAddTask = (title: string) => {
-    addTask({ title });
-  };
+  const handleQuickAddTask = (title: string) => addTask({ title });
 
   const handleCreateTask = () => {
     router.push(ROUTES.CREATE_TASK);
@@ -124,6 +125,10 @@ function TasksPageContent() {
         </p>
       </div>
 
+      <div className="sticky top-18 z-30">
+        <PomodoroBar />
+      </div>
+
       {/* Tasks Section - Full Width */}
       <Card variant="default">
         <CardHeader>
@@ -159,6 +164,7 @@ function TasksPageContent() {
               onDeleteSubTask={deleteSubTask}
               onReorder={reorderTasks}
               onEditTask={handleEditTask}
+              onStartFocus={startOnTask}
             />
           </div>
         </CardContent>

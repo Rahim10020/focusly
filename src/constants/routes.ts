@@ -3,6 +3,10 @@
  * Centralized route definitions to avoid hardcoding URLs.
  */
 
+/** Address of the site, for what is read outside of the app */
+export const SITE_URL =
+  process.env.NEXT_PUBLIC_APP_URL || "https://focusly-work.vercel.app";
+
 export const ROUTES = {
   // Home & Auth
   HOME: "/",

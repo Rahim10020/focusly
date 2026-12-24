@@ -180,6 +180,14 @@ describe("GET /api/users/[userId]", () => {
     expect(data.stats).toMatchObject({ streak: null, completed_tasks: 5 });
   });
 
+  it("sends no stats to someone who is not a friend", async () => {
+    db.tables.friends = [];
+    const data = await get(ADA);
+
+    expect(data.isFriend).toBe(false);
+    expect(data.stats).toBeNull();
+  });
+
   it("shows everything to the person themselves", async () => {
     expect((await get(GRACE)).stats.streak).toBe(7);
   });

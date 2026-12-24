@@ -64,6 +64,17 @@ describe("Moving a task in the list", () => {
     expect(onReorder.mock.calls).toEqual([["a", "b"]]);
   });
 
+  it("draws the line on the side where the task will land", () => {
+    const { a, b } = renderRows();
+    fireEvent.dragStart(a);
+    fireEvent.dragOver(b);
+    expect(b).toHaveClass("border-b-2");
+    fireEvent.dragEnd(a);
+    fireEvent.dragStart(b);
+    fireEvent.dragOver(a);
+    expect(a).toHaveClass("border-t-2");
+  });
+
   it("moves nothing when dropped back on its place", () => {
     const { onReorder, a, b } = renderRows();
     fireEvent.dragStart(a);
