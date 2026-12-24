@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { SubTask } from "@/types";
 import Button from "@/components/ui/Button";
+import Checkbox from "@/components/ui/Checkbox";
 import { CircleIcon, CloseLgIcon } from "@/components/shared/icons";
 
 interface SubTaskListProps {
@@ -40,11 +41,10 @@ export function SubTaskList({
               key={subTask.id}
               className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg"
             >
-              <input
-                type="checkbox"
+              <Checkbox
+                aria-label={subTask.title}
                 checked={subTask.completed}
                 onChange={() => onToggleSubTask(subTask.id)}
-                className="w-4 h-4 text-primary border-border cursor-pointer rounded focus:ring-primary"
               />
               <span
                 className={`flex-1 text-sm ${subTask.completed ? "line-through text-muted-foreground" : "text-foreground"}`}

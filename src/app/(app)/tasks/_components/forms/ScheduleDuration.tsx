@@ -3,7 +3,9 @@
  */
 
 import { useEffect, useMemo } from "react";
-import Input from "@/components/ui/Input";
+import DatePicker from "@/components/ui/DatePicker";
+import NumberInput from "@/components/ui/NumberInput";
+import TimePicker from "@/components/ui/TimePicker";
 import {
   CalendarIcon,
   ClockIcon,
@@ -179,12 +181,12 @@ export default function ScheduleDuration({
           <div className="flex flex-col items-stretch gap-3 md:flex-row md:items-end">
             <div className="w-full md:flex-1">
               <FieldLabel>Start</FieldLabel>
-              <Input
-                type="date"
+              <DatePicker
+                aria-label="Start date"
                 value={startDate}
-                onChange={(e) => onStartDateChange(e.target.value)}
+                onChange={onStartDateChange}
                 min={today}
-                className="bg-muted/40 border-border w-full"
+                className="bg-muted/40"
               />
             </div>
 
@@ -197,12 +199,12 @@ export default function ScheduleDuration({
 
             <div className="w-full md:flex-1">
               <FieldLabel>End</FieldLabel>
-              <Input
-                type="date"
+              <DatePicker
+                aria-label="End date"
                 value={dueDate}
-                onChange={(e) => onDueDateChange(e.target.value)}
+                onChange={onDueDateChange}
                 min={startDate || today}
-                className="bg-muted/40 border-border w-full"
+                className="bg-muted/40"
               />
             </div>
           </div>
@@ -222,11 +224,11 @@ export default function ScheduleDuration({
             {/* Start time */}
             <div className="w-full md:flex-1">
               <FieldLabel>Start</FieldLabel>
-              <Input
-                type="time"
+              <TimePicker
+                aria-label="Start time"
                 value={startTime}
-                onChange={(e) => onStartTimeChange(e.target.value)}
-                className="bg-muted/40 border-border w-full"
+                onChange={onStartTimeChange}
+                className="bg-muted/40"
               />
             </div>
 
@@ -251,11 +253,11 @@ export default function ScheduleDuration({
             {/* End time */}
             <div className="w-full md:flex-1">
               <FieldLabel>End</FieldLabel>
-              <Input
-                type="time"
+              <TimePicker
+                aria-label="End time"
                 value={endTime}
-                onChange={(e) => onEndTimeChange(e.target.value)}
-                className="bg-muted/40 border-border w-full"
+                onChange={onEndTimeChange}
+                className="bg-muted/40"
               />
             </div>
           </div>
@@ -266,14 +268,17 @@ export default function ScheduleDuration({
               <span className="text-xs text-muted-foreground">
                 Duration (min)
               </span>
-              <Input
-                type="number"
-                value={estimatedDuration}
-                onChange={(e) => onDurationChange(e.target.value)}
-                min="0"
-                placeholder="60"
-                className="w-full bg-muted/40 border-border text-sm md:w-20"
-              />
+              <div className="w-full md:w-32">
+                <NumberInput
+                  aria-label="Duration in minutes"
+                  value={estimatedDuration}
+                  onChange={onDurationChange}
+                  min={1}
+                  clearable
+                  placeholder="60"
+                  className="bg-muted/40 border-border"
+                />
+              </div>
               <span className="text-xs text-muted-foreground">
                 {estimatedDuration &&
                   `= ${formatDuration(parseInt(estimatedDuration, 10))}`}

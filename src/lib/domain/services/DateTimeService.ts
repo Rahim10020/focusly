@@ -270,6 +270,20 @@ export class DateTimeService {
   }
 
   /**
+   * Read a time as typed or stored ("9", "905", "14:05", "14:05:00") and
+   * return it as "HH:mm", or null when it is not a time of the day.
+   */
+  static parseTimeInput(value: string | undefined | null): string | null {
+    const match = /^(\d{1,2})(?::?(\d{2}))?(?::\d{2}(?:\.\d+)?)?$/.exec(
+      value?.trim() ?? "",
+    );
+    if (!match) return null;
+    const [, hours, minutes = "00"] = match;
+    if (Number(hours) > 23 || Number(minutes) > 59) return null;
+    return `${hours.padStart(2, "0")}:${minutes}`;
+  }
+
+  /**
    * A due date is a whole day: it is only past once that day is over.
    */
   static isDueDatePast(dueDate: number, now: number = Date.now()): boolean {

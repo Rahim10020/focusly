@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { enUS } from "date-fns/locale";
 import { FailTaskModal } from "./FailTaskModal";
+import { DeleteConfirmationModal } from "@/components/shared/DeleteConfirmationModal";
 import { DYNAMIC_ROUTES } from "@/constants";
 import {
   ArrowUndoIcon,
@@ -36,6 +37,7 @@ export function TaskHistoryList({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [showFailModal, setShowFailModal] = useState(false);
+  const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
 
   const StatusBadge = ({ task }: { task: Task }) => {
     if (task.completed) {
@@ -117,12 +119,7 @@ export function TaskHistoryList({
 
       <button
         className="px-2 py-1 cursor-pointer flex items-center gap-2 text-xs bg-error/10 text-error rounded hover:bg-error/20"
-        onClick={() => {
-          if (confirm("Delete this task permanently?")) {
-            setDeletingId(task.id);
-            deleteTask(task.id).finally(() => setDeletingId(null));
-          }
-        }}
+        onClick={() => setTaskToDelete(task)}
         disabled={deletingId === task.id}
       >
         <TrashEmptyIcon size={16} />
@@ -201,6 +198,20 @@ export function TaskHistoryList({
           onConfirm={(updates) => updateTask(selectedTask.id, updates)}
         />
       )}
+
+      <DeleteConfirmationModal
+        isOpen={taskToDelete !== null}
+        onClose={() => setTaskToDelete(null)}
+        onConfirm={() => {
+          if (!taskToDelete) return;
+          setDeletingId(taskToDelete.id);
+          deleteTask(taskToDelete.id).finally(() => setDeletingId(null));
+          setTaskToDelete(null);
+        }}
+        title="Delete Task"
+        itemName={taskToDelete?.title}
+        description="This action cannot be undone."
+      />
     </>
   );
 }
